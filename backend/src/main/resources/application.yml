@@ -1,0 +1,15 @@
+spring:
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+      fail-on-trailing-tokens: true
+    read:
+      strict-duplicate-detection: true
+  flyway:
+    baseline-on-migrate: false
+    clean-disabled: true
+
+server:
+  address: 127.0.0.1
+  port: 8080
+  forward-headers-strategy: none

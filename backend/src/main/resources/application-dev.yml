@@ -1,0 +1,11 @@
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/dev
+  datasource:
+    url: ${ATTENDANCE_DB_URL:jdbc:postgresql://127.0.0.1:55434/attendance_backend_dev}
+    username: ${ATTENDANCE_DB_USER:attendance_dev}
+    password: ${ATTENDANCE_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 6
+      minimum-idle: 0
+      connection-timeout: 3000

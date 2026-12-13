@@ -1,0 +1,7 @@
+node_modules/
+/frontend/test-results/
+target/
+dist/
+*.db
+*.mv.db
+.env

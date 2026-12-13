@@ -1,0 +1,33 @@
+{
+  "name": "attendance-self-service",
+  "private": true,
+  "version": "0.3.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write index.html src preview e2e playwright.config.ts",
+    "format:check": "prettier --check index.html src preview e2e playwright.config.ts",
+    "preview": "node preview/run.mjs",
+    "demo:pc": "node preview/run.mjs --test --zac-mock --pc-demo",
+    "test:e2e": "node preview/run.mjs --test"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "^22.0.0",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "jsqr": "1.4.0",
+    "prettier": "3.10.1",
+    "qrcode": "1.5.4",
+    "typescript": "7.0.2",
+    "vite": "8.4.0"
+  }
+}
