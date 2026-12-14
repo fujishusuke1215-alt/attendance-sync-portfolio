@@ -15,7 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /** One-shot, non-HTTP batch entry point for the explicit local mock profile. */
 @Service
-@Profile("dev & zac-mock")
+@Profile("(dev & zac-mock) | public-demo")
 public class ZacAttendanceBatchService {
   private final ZacAttendanceBatchRepository repository;
   private final ZacAttendanceBatchLock batchLock;

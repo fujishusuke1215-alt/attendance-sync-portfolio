@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@Profile("dev")
+@Profile("dev | public-demo")
 @RequestMapping("/api/v1/admin/organization-sync")
 class OrganizationSyncController {
   private final OrganizationSyncService service;

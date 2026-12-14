@@ -4,6 +4,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   testDir: "./e2e",
+  testIgnore: ["**/public-demo.spec.ts"],
   reporter: "list",
   use: {
     baseURL: process.env.ATTENDANCE_TEST_ORIGIN,

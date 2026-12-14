@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: attendance-sync-portfolio-demo
+    runtime: docker
+    plan: free
+    branch: demo/browser-access
+    healthCheckPath: /health/ready
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: public-demo
+      - key: ATTENDANCE_DEMO_TOKEN_KEY
+        generateValue: true
+      - key: ATTENDANCE_DEMO_QR_KEY
+        generateValue: true
+      - key: ATTENDANCE_DB_URL
+        sync: false
+      - key: ATTENDANCE_DB_USER
+        sync: false
+      - key: ATTENDANCE_DB_PASSWORD
+        sync: false

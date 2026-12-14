@@ -17,19 +17,32 @@ public class QrTokens {
   private static final Pattern FORMAT = Pattern.compile("[A-Za-z0-9_-]{22}");
   private static final String HMAC = "HmacSHA256";
   private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
+  private static final Base64.Encoder STANDARD_ENCODER = Base64.getEncoder();
+  private static final Base64.Decoder STANDARD_DECODER = Base64.getDecoder();
   private final SecretKeySpec key;
 
-  QrTokens(@Value("${ATTENDANCE_DEV_QR_KEY:}") String configuredKey) {
-    byte[] bytes;
-    try {
-      bytes = Base64.getUrlDecoder().decode(configuredKey);
-    } catch (IllegalArgumentException invalidKey) {
-      throw new IllegalStateException("Set ATTENDANCE_DEV_QR_KEY to 32 base64url-encoded bytes.");
-    }
-    if (bytes.length != 32 || !ENCODER.encodeToString(bytes).equals(configuredKey)) {
-      throw new IllegalStateException("Set ATTENDANCE_DEV_QR_KEY to 32 base64url-encoded bytes.");
-    }
+  QrTokens(@Value("${attendance.qr.key:${ATTENDANCE_DEV_QR_KEY:}}") String configuredKey) {
+    byte[] bytes = decodeKey(configuredKey);
     key = new SecretKeySpec(bytes, HMAC);
+  }
+
+  private static byte[] decodeKey(String configuredKey) {
+    if (configuredKey != null && !configuredKey.isBlank()) {
+      try {
+        byte[] standard = STANDARD_DECODER.decode(configuredKey);
+        if (standard.length == 32
+            && STANDARD_ENCODER.encodeToString(standard).equals(configuredKey)) return standard;
+      } catch (IllegalArgumentException ignored) {
+        // Development keys may use unpadded base64url; Render generates padded standard base64.
+      }
+      try {
+        byte[] url = Base64.getUrlDecoder().decode(configuredKey);
+        if (url.length == 32 && ENCODER.encodeToString(url).equals(configuredKey)) return url;
+      } catch (IllegalArgumentException ignored) {
+        // The same generic configuration error applies to missing and malformed keys.
+      }
+    }
+    throw new IllegalStateException("Set the QR signing key to a base64-encoded 32-byte value.");
   }
 
   public static boolean isWellFormed(String token) {

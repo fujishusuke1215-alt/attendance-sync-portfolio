@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import jp.example.attendance.zacbatch.ZacAttendanceClient.SelectedAttendance;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -302,6 +303,29 @@ class ZacAttendanceBatchRepository {
                     row.getInt("outcome_unknown_count"),
                     row.getInt("not_submitted_count")))
         .single();
+  }
+
+  Optional<ZacAttendanceBatchResult> latestResult() {
+    return jdbc.sql(
+            "SELECT id, status, waiting_for_member_code_count, claimed_count, submitted_count, "
+                + "succeeded_count, already_recorded_count, retryable_failure_count, "
+                + "retry_exhausted_count, outcome_unknown_count, not_submitted_count "
+                + "FROM zac_attendance_sync_runs ORDER BY started_at DESC, id DESC LIMIT 1")
+        .query(
+            (row, index) ->
+                new ZacAttendanceBatchResult(
+                    row.getObject("id", UUID.class),
+                    row.getString("status"),
+                    row.getInt("waiting_for_member_code_count"),
+                    row.getInt("claimed_count"),
+                    row.getInt("submitted_count"),
+                    row.getInt("succeeded_count"),
+                    row.getInt("already_recorded_count"),
+                    row.getInt("retryable_failure_count"),
+                    row.getInt("retry_exhausted_count"),
+                    row.getInt("outcome_unknown_count"),
+                    row.getInt("not_submitted_count")))
+        .optional();
   }
 
   void finishEmptyRun(UUID runId) {

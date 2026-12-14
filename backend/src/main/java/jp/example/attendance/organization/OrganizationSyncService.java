@@ -20,7 +20,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-@Profile("dev")
+@Profile("dev | public-demo")
 public class OrganizationSyncService {
   private static final Set<String> AUTOMATIC_SCOPE_POSITION_CODES =
       Set.of("DIVISION_HEAD", "DEPARTMENT_HEAD", "SECTION_HEAD");

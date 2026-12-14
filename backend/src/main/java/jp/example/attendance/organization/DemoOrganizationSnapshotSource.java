@@ -6,7 +6,7 @@ import org.springframework.stereotype.Component;
 
 /** Supplies only fictional normalized response data for the development synchronization flow. */
 @Component
-@Profile("dev")
+@Profile("dev | public-demo")
 class DemoOrganizationSnapshotSource implements OrganizationSnapshotSource {
   private final FictionalZacOrganizationSnapshotAdapter adapter;
 

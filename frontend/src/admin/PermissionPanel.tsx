@@ -6,7 +6,7 @@ import { OrganizationSyncPanel } from "./OrganizationSyncPanel";
 
 type Props = ComponentProps<typeof PermissionAssignments>;
 
-export function PermissionPanel(props: Props) {
+export function PermissionPanel(props: Props & { publicDemo?: boolean }) {
   const [section, setSection] = useState<"assignments" | "audit" | "sync">(
     "assignments",
   );
@@ -28,20 +28,22 @@ export function PermissionPanel(props: Props) {
         >
           監査記録
         </button>
-        <button
-          className="button button-secondary"
-          aria-pressed={section === "sync"}
-          onClick={() => setSection("sync")}
-        >
-          組織同期
-        </button>
+        {!props.publicDemo && (
+          <button
+            className="button button-secondary"
+            aria-pressed={section === "sync"}
+            onClick={() => setSection("sync")}
+          >
+            組織同期
+          </button>
+        )}
       </nav>
       {section === "audit" ? (
         <PermissionAuditPanel
           employee={props.employee}
           resetAccount={props.resetAccount}
         />
-      ) : section === "sync" ? (
+      ) : section === "sync" && !props.publicDemo ? (
         <OrganizationSyncPanel {...props} />
       ) : (
         <PermissionAssignments {...props} />

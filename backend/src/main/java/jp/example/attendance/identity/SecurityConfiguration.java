@@ -37,6 +37,22 @@ class SecurityConfiguration {
                     .permitAll()
                     .requestMatchers(
                         HttpMethod.GET,
+                        "/",
+                        "/index.html",
+                        "/assets/**",
+                        "/qr-check-in",
+                        "/qr-event")
+                    .permitAll()
+                    .requestMatchers(HttpMethod.GET, "/demo/session")
+                    .permitAll()
+                    .requestMatchers(HttpMethod.POST, "/demo/session")
+                    .permitAll()
+                    .requestMatchers(HttpMethod.GET, "/api/v1/admin/demo/attendance-batch")
+                    .authenticated()
+                    .requestMatchers(HttpMethod.POST, "/api/v1/admin/demo/attendance-batch")
+                    .authenticated()
+                    .requestMatchers(
+                        HttpMethod.GET,
                         "/api/v1/me",
                         "/api/v1/team-attendance",
                         "/api/v1/access-log-reconciliation",
@@ -77,6 +93,7 @@ class SecurityConfiguration {
                         "/api/v1/admin/event-series/{seriesId}/hide",
                         "/api/v1/admin/event-series/{seriesId}/restore",
                         "/api/v1/admin/organization-sync",
+                        "/api/v1/admin/demo/past-check-in",
                         "/api/v1/admin/events",
                         "/api/v1/admin/event-series/{seriesId}/events")
                     .authenticated()

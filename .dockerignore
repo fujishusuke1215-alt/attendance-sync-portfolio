@@ -1,0 +1,10 @@
+.git
+**/node_modules
+**/target
+**/dist
+**/test-results
+**/playwright-report
+**/preview
+**/e2e
+**/.env*
+**/*.log

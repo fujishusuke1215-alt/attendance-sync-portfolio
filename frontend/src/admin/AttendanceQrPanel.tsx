@@ -96,6 +96,13 @@ export function AttendanceQrPanel({ employee, resetAccount }: Props) {
                   width={280}
                   height={280}
                 />
+                <button
+                  className="button button-secondary"
+                  type="button"
+                  onClick={() => openQrForDemo(current.url, "pending")}
+                >
+                  ブラウザーで架空の新入社員としてQRを開く
+                </button>
                 <div className="permission-actions">
                   <QrImageDownload
                     path={attendanceQrPath}
@@ -192,6 +199,12 @@ export function AttendanceQrPanel({ employee, resetAccount }: Props) {
       </div>
     </section>
   );
+}
+
+function openQrForDemo(url: string, employee: string) {
+  const target = new URL(url);
+  target.searchParams.set("demo", employee);
+  window.open(target.href, "_blank", "noopener,noreferrer");
 }
 
 const outcomeLabels = {

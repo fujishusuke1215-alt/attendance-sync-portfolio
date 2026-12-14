@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
 
 /** Adapts a fictional, normalized ZAC response without connecting to ZAC. */
 @Component
-@Profile("dev")
+@Profile("dev | public-demo")
 public final class FictionalZacOrganizationSnapshotAdapter {
   private static final int MAX_DEPARTMENT_LEVELS = 6;
   private static final String UNASSIGNED_NAME_SUFFIX = " / 未割当";

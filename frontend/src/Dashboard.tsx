@@ -12,6 +12,7 @@ import type { QrFeedback } from "./checkin/useQrCheckIn";
 import type { Employee } from "./identity/demoAccounts";
 import { useResource } from "./useResource";
 import { Failure } from "./Failure";
+import { DemoDeliveryPanel } from "./admin/DemoDeliveryPanel";
 
 interface EmployeeProfile {
   displayName: string;
@@ -24,12 +25,14 @@ interface EmployeeProfile {
 export function Dashboard({
   employee,
   managementEnabled,
+  publicDemo,
   feedback,
   resetAccount,
   retryPunch,
 }: {
   employee: Employee;
   managementEnabled: boolean;
+  publicDemo: boolean;
   feedback?: QrFeedback;
   resetAccount: () => void;
   retryPunch: () => void;
@@ -42,6 +45,7 @@ export function Dashboard({
     | "attendance-qr"
     | "events"
     | "access-logs"
+    | "demo-delivery"
   >("today");
   const [selfRevoked, setSelfRevoked] = useState(false);
   const [eventAccessCheckedAgain, setEventAccessCheckedAgain] = useState(false);
@@ -60,7 +64,10 @@ export function Dashboard({
     refreshProfile();
   }, [refreshProfile]);
   const managementView =
-    view === "permissions" || view === "attendance-qr" || view === "events";
+    view === "permissions" ||
+    view === "attendance-qr" ||
+    view === "events" ||
+    view === "demo-delivery";
   const canOpenAccessLogs = canViewTeam || canManage;
   const viewUnavailable =
     profile.kind !== "loading" &&
@@ -123,6 +130,14 @@ export function Dashboard({
             >
               イベント作成・QR管理
             </button>
+            {publicDemo && (
+              <button
+                aria-pressed={activeView === "demo-delivery"}
+                onClick={() => setView("demo-delivery")}
+              >
+                組織同期・模擬送信
+              </button>
+            )}
           </>
         )}
         {canOpenAccessLogs && (
@@ -190,6 +205,7 @@ export function Dashboard({
       ) : activeView === "permissions" ? (
         <PermissionPanel
           employee={employee}
+          publicDemo={publicDemo}
           resetAccount={resetAccount}
           permissionsChanged={(revoked) => {
             if (revoked) {
@@ -199,12 +215,22 @@ export function Dashboard({
             refreshProfile();
           }}
         />
+      ) : activeView === "demo-delivery" && publicDemo ? (
+        <DemoDeliveryPanel
+          employee={employee}
+          resetAccount={resetAccount}
+          permissionsChanged={(revoked) => {
+            if (revoked) setView("today");
+            refreshProfile();
+          }}
+        />
       ) : activeView === "access-logs" ? (
         <AccessLogPanel
           employee={employee}
           canView={canViewTeam}
           canImport={canManage}
           resetAccount={resetAccount}
+          publicDemo={publicDemo}
         />
       ) : (
         <HistoryPanel

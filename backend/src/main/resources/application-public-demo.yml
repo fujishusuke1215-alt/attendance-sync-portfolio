@@ -1,0 +1,23 @@
+spring:
+  datasource:
+    url: ${ATTENDANCE_DB_URL}
+    username: ${ATTENDANCE_DB_USER}
+    password: ${ATTENDANCE_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 4
+      minimum-idle: 0
+      connection-timeout: 5000
+  flyway:
+    locations: classpath:db/migration
+
+attendance:
+  qr:
+    key: ${ATTENDANCE_DEMO_QR_KEY:}
+
+server:
+  address: 0.0.0.0
+  port: ${PORT:10000}
+  forward-headers-strategy: framework
+  tomcat:
+    threads:
+      max: 24

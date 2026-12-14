@@ -17,6 +17,7 @@ const sessionPath = "/demo/session";
 interface Session {
   employee: Employee | null;
   managementEnabled: boolean;
+  publicDemo?: boolean;
 }
 
 type Screen =
@@ -42,7 +43,9 @@ function readEntry() {
       occurrenceId: occurrences.length === 1 ? occurrences[0] : "",
       ...identity,
     };
-  return { access: fragment.get("access"), qr };
+  const requested = new URLSearchParams(window.location.search).get("demo");
+  const demoEmployee = qr && isEmployee(requested) ? requested : null;
+  return { access: fragment.get("access"), qr, demoEmployee };
 }
 
 export function App() {
@@ -78,14 +81,16 @@ export function App() {
           <span className="brand-mark" aria-hidden="true" />
           <span>出社ノート</span>
         </div>
-        <span className="mode">開発デモ</span>
+        <span className="mode">架空データデモ</span>
       </header>
       <EntrySession
         key={navigation.revision}
         entry={navigation.entry}
         replaceLocation={replaceLocation}
       />
-      <footer>架空の社員で動作を確認する開発用の疑似認証です。</footer>
+      <footer>
+        架空の社員を選ぶデモです。実Entra ID・実ZACには接続しません。
+      </footer>
     </div>
   );
 }
@@ -124,6 +129,17 @@ function EntrySession({
         replaceLocation(url, window.history.state);
         expectedLocation = window.location.href;
       }
+      if (entry.qr && entry.demoEmployee) {
+        await api(sessionPath, {
+          ...post({ employee: entry.demoEmployee }),
+          signal,
+        });
+        if (!isCurrent()) return;
+        const url = new URL(expectedLocation);
+        url.searchParams.delete("demo");
+        replaceLocation(url, window.history.state);
+        expectedLocation = window.location.href;
+      }
       const { value: session } = await api<Session>(sessionPath, {
         signal,
       });
@@ -137,7 +153,7 @@ function EntrySession({
         setScreen({ kind: "blocked", code: errorCode(error) });
     });
     return () => controller.abort();
-  }, [entry.access, replaceLocation, start]);
+  }, [entry.access, entry.demoEmployee, replaceLocation, start]);
 
   async function changeEmployee(employee: Employee | null) {
     const signal = controllerRef.current?.signal;
@@ -230,6 +246,7 @@ function EntrySession({
             managementEnabled={
               screen.kind === "ready" && screen.managementEnabled
             }
+            publicDemo={screen.kind === "ready" && screen.publicDemo === true}
             feedback={feedback}
             resetAccount={resetAccount}
             retryPunch={() => {

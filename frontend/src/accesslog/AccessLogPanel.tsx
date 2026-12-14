@@ -76,11 +76,13 @@ export function AccessLogPanel({
   canView,
   canImport,
   resetAccount,
+  publicDemo = false,
 }: {
   employee: Employee;
   canView: boolean;
   canImport: boolean;
   resetAccount: () => void;
+  publicDemo?: boolean;
 }) {
   const initial = recentRange(tokyoDate());
   const [from, setFrom] = useState(initial.from);
@@ -237,6 +239,15 @@ export function AccessLogPanel({
               CSVのみ（UTF-8またはShift_JIS、20
               MiB以下）。対象期間は毎月1〜10日、11〜20日、21日〜月末です。
             </p>
+            {publicDemo && (
+              <button
+                className="button button-secondary"
+                type="button"
+                onClick={downloadFictionalCsv}
+              >
+                架空の入館CSVをダウンロード
+              </button>
+            )}
             <label>
               CSVファイル
               <input
@@ -458,4 +469,30 @@ export function AccessLogPanel({
       )}
     </section>
   );
+}
+
+function downloadFictionalCsv() {
+  const today = tokyoDate();
+  const [year, month, day] = today.split("-").map(Number);
+  const periodStart = day <= 10 ? 1 : day <= 20 ? 11 : 21;
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const periodEnd = day <= 10 ? 10 : day <= 20 ? 20 : lastDay;
+  const dateText = (value: number) => `${year}/${month}/${value}`;
+  const lines = [
+    `通行日時：${dateText(periodStart)} 0:00～${dateText(periodEnd)} 23:59`,
+    "通行日時,通行内容,個人番号",
+    `${dateText(day)} 08:55,入室,DEMO-CARD-A-1`,
+    `${dateText(day)} 08:52,入室,DEMO-CARD-A-2`,
+    `${dateText(day)} 09:00,入室,DEMO-CARD-B-1`,
+    `${dateText(day)} 09:10,退室,DEMO-CARD-A-1`,
+  ];
+  const blob = new Blob(["\uFEFF" + lines.join("\r\n") + "\r\n"], {
+    type: "text/csv;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `fictional-access-${today.replaceAll("-", "")}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
 }

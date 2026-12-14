@@ -4,10 +4,12 @@ import java.util.Arrays;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 
 @Configuration(proxyBeanMethods = false)
+@Profile("!public-demo")
 class DevelopmentMode {
   @Bean
   static BeanFactoryPostProcessor requireDevelopmentMode(Environment environment) {

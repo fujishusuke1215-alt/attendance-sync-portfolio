@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 
 /** Local-only fictional card assignments. Raw card identifiers are never persisted. */
 @Component
-@Profile("dev")
+@Profile("dev | public-demo")
 class DemoAccessCardResolver {
   static final String CARD_A_1 = "DEMO-CARD-A-1";
   static final String CARD_A_2 = "DEMO-CARD-A-2";

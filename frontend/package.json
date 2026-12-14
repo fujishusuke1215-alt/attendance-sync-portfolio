@@ -9,11 +9,12 @@
   "scripts": {
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "format": "prettier --write index.html src preview e2e playwright.config.ts",
-    "format:check": "prettier --check index.html src preview e2e playwright.config.ts",
+    "format": "prettier --write index.html src preview e2e playwright.config.ts playwright.public.config.ts",
+    "format:check": "prettier --check index.html src preview e2e playwright.config.ts playwright.public.config.ts",
     "preview": "node preview/run.mjs",
     "demo:pc": "node preview/run.mjs --test --zac-mock --pc-demo",
-    "test:e2e": "node preview/run.mjs --test"
+    "test:e2e": "node preview/run.mjs --test",
+    "test:e2e:public": "playwright test --config=playwright.public.config.ts"
   },
   "dependencies": {
     "react": "19.3.1",
@@ -22,6 +23,7 @@
   "devDependencies": {
     "@playwright/test": "1.65.1",
     "@types/node": "^22.0.0",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "jsqr": "1.4.0",
