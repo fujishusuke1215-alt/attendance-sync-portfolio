@@ -1,5 +1,5 @@
 import { Failure } from "../Failure";
-import { AttendanceIllustration } from "./AttendanceIllustration";
+import { DemoIntroduction } from "./DemoIntroduction";
 import { employees, type Employee } from "./demoAccounts";
 
 export type DemoStartView =
@@ -45,44 +45,32 @@ export function AccountChoice({
 
       {guided && (
         <div className="demo-quickstart">
-          <article className="demo-hero">
-            <div>
-              <span className="demo-duration">おすすめの体験 · 約2分</span>
-              <h2>
-                名簿に載る前に、
-                <wbr />
-                初日の出社を記録
-              </h2>
-              <p>
-                新入社員として打刻し、管理者に切り替えて名簿を同期します。打刻時刻が引き継がれ、一度だけ送信されるまでを確認できます。
-              </p>
-              <button
-                className="button"
-                disabled={disabled}
-                onClick={startOfficeCheckIn}
+          <DemoIntroduction>
+            <button
+              className="button"
+              disabled={disabled}
+              onClick={startOfficeCheckIn}
+            >
+              {startingOffice
+                ? "打刻体験を準備しています…"
+                : "新入社員として出社を記録"}
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 20 20"
+                fill="none"
+                aria-hidden="true"
               >
-                {startingOffice
-                  ? "打刻体験を準備しています…"
-                  : "新入社員として出社を記録"}
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M3 10h13m-5-5 5 5-5 5"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </button>
-            </div>
-            <AttendanceIllustration />
-          </article>
+                <path
+                  d="M3 10h13m-5-5 5 5-5 5"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          </DemoIntroduction>
           <article className="demo-role">
             <h2>
               <svg viewBox="0 0 24 24" aria-hidden="true">

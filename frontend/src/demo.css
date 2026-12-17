@@ -45,6 +45,16 @@ main:has(.demo-home, .delivery) {
   max-width: 36rem;
   line-height: 1.7;
 }
+.demo-hero .demo-loading {
+  margin-top: 1.2rem;
+  font-size: 0.91rem;
+  line-height: 1.65;
+  max-width: 35rem;
+}
+.demo-hero .demo-loading::before {
+  border-color: #659c85;
+  border-top-color: #e0f9d8;
+}
 .demo-hero .button {
   margin-top: 1.2rem;
   padding-inline: 1.25rem;

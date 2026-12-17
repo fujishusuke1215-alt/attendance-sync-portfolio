@@ -8,6 +8,55 @@ import {
   resetWorkspace,
 } from "./workspace";
 
+test("a slow first visit explains the demo without issuing a QR or recording a punch", async ({
+  page,
+}, testInfo) => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST")
+      writes.push(new URL(request.url()).pathname);
+  });
+  await page.route("**/demo/session", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  const session = freshSession(page);
+  try {
+    await page.goto("/demo/start", { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("status")).toContainText(
+      "このままお待ちください",
+    );
+    await expect(
+      page.getByRole("heading", { name: /初日の出社を記録/ }),
+    ).toBeVisible();
+    await expect(page.getByRole("button")).toHaveCount(0);
+    for (const width of [1366, 360]) {
+      await page.setViewportSize({ width, height: 768 });
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      ).toBe(true);
+      await page.screenshot({
+        path: testInfo.outputPath(`preparing-${width}.png`),
+        animations: "disabled",
+      });
+    }
+  } finally {
+    release();
+    await session;
+  }
+  await expect(
+    page.getByRole("button", { name: "新入社員として出社を記録" }),
+  ).toBeVisible();
+  await expect(page.getByText(/このままお待ちください/)).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
+
 test("a reset discards the old identity even if opening the replacement fails", async ({
   page,
 }) => {

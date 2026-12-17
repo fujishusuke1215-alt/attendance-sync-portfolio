@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, errorCode, post } from "./api";
 import { Dashboard } from "./Dashboard";
 import { AccountChoice, type DemoStartView } from "./identity/AccountChoice";
+import { PreparingDemo } from "./identity/DemoIntroduction";
 import { employees, isEmployee, type Employee } from "./identity/demoAccounts";
 import { Failure } from "./Failure";
 import {
@@ -318,11 +319,14 @@ function EntrySession({
         <Failure code={failure} />
       )}
       {resetError && <Failure code={resetError} />}
-      {screen.kind === "loading" && (
-        <p role="status" className="card demo-loading">
-          セッションを確認しています。画面を閉じずにお待ちください。
-        </p>
-      )}
+      {screen.kind === "loading" &&
+        (entry.demoStart && !recheck ? (
+          <PreparingDemo />
+        ) : (
+          <p role="status" className="card demo-loading">
+            セッションを確認しています。画面を閉じずにお待ちください。
+          </p>
+        ))}
       {screen.kind === "blocked" && (
         <section className="card intro">
           <h1>出社ノートに接続</h1>

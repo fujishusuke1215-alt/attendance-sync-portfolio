@@ -34,6 +34,7 @@ function readEntry() {
     };
 
   return {
+    demoStart: window.location.pathname === startPath,
     access: fragment.get("access"),
     qr,
     demoEmployee,
