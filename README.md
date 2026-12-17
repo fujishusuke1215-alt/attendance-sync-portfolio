@@ -1,32 +1,41 @@
-# 出社ノート — QR打刻と社員名簿の同期
+# 出社ノート ｜ QR打刻と社員名簿の同期
 
-月の途中で入社した人が、次の名簿更新まで出社打刻できない問題を扱った勤怠管理デモです。新入社員は初日からQRで打刻でき、名簿との照合が済むと、それまでの記録を元の日時でまとめて模擬送信できます。
+**社員名簿に載るのが来月でも、入社初日から出社を記録できます。** 新入社員のQR打刻を本人の履歴に保存し、月初の名簿同期で社員コードが確定したら、保留していた打刻を元の日時でまとめて模擬送信します。
 
-**Java 21 · Spring Boot · PostgreSQL · React · TypeScript**　架空データで動作し、実際のEntra ID・ZACには接続しません。
+**[ブラウザーで試す](https://attendance-sync-portfolio-demo.onrender.com/demo/start)**　·　[PCデモ](#pcデモ)　·　[設計資料](docs/README.md)　·　[テスト](#テスト)
 
-[ブラウザーで試す](https://attendance-sync-portfolio-demo.onrender.com/demo/start)　／　[PCデモ](#pcデモ)　／　[設計資料](docs/README.md)　／　[テスト](#テスト)
+Java 21 / Spring Boot / PostgreSQL / React / TypeScript
 
-## 最初に試すこと
+## まず試す操作（約2分）
 
-公開デモは登録不要です。以下は、ブラウザーデモ用の構成でローカル検証した手順です。リンク先の公開版とは画面やサンプルが異なる場合があります。初回は専用のデータ領域を準備するため、画面が開くまで少しお待ちください。
+登録やカメラは不要です。休止後は起動に時間がかかることがあります。デモは架空データ専用で、実際のEntra ID・ZACには接続しません。
 
-1. **打刻する**　「新入社員として出社を記録」から「月別履歴を見る」へ進み、最初の打刻時刻を確認します。
-2. **送信を保留する**　「社員選択に戻る」→「管理者として開く」→「組織同期・模擬送信」で「前日分の架空打刻を用意」を押します。「模擬送信を1回実行」で、社員コード未確定の2件が保留され、送信試行は0件です。
-3. **名簿と結び付ける**　「架空の月初名簿を同期」後に送信すると、元の日時のまま2件をまとめて受理します。再実行で追加送信は0件です。新入社員に戻り、履歴の時刻を比べられます。月初の前日分は前月にあります。
+1. **新入社員として打刻する**　「新入社員として出社を記録」→「月別履歴を見る」と進み、時刻を確認します。
+2. **同期前の保留を確認する**　「管理者に切り替えて同期へ」→「前日分の架空打刻を用意」→「模擬送信を1回実行」。前日と当日の**保留が2件、送信試行が0件**になります。
+3. **同期して送る**　「架空の月初名簿を同期」後に模擬送信すると**2件受理**。もう一度実行すると**追加送信は0件**です。「新入社員に切り替えて履歴を見る」で最初の時刻と比べてください。
+
+[![ブラウザーデモの入口。新入社員の打刻と、担当部署・イベント・管理者の体験を選択](docs/images/demo-entry.png)](https://attendance-sync-portfolio-demo.onrender.com/demo/start)
+
+<details>
+<summary>スマートフォンで開く・デモを最初からやり直す</summary>
 
 [![出社ノートの体験開始ページを開くQRコード](frontend/public/demo-start.png)](https://attendance-sync-portfolio-demo.onrender.com/demo/start)
 
-このQRは上の公開デモと同じ固定リンクです。開いただけで打刻やQR発行は行いません。スマートフォンではそのブラウザー専用のデータで始まります。同じブラウザーのタブは選択社員を共有します。
+このQRは入口の固定リンクです。開くだけで打刻や発行は行いません。スマートフォンはそのブラウザー専用のデータで始まります。
 
-初回から最長24時間、同じブラウザーで続きから開けます。終了するには画面下部の「デモ領域について」で初期化を選びます。確認後にこの領域の記録が削除され、旧QRが失効します。タブを閉じても即時には削除されません。[役割別の操作](docs/screens-and-flows.md) · [領域の分離と回収](docs/data-model.md#ブラウザーごとのデータ分離)
+同じブラウザーではタブ間で社員選択を共有し、初回から最長24時間続きから開けます。画面下部の「デモ領域について」→「体験を終了して初期状態に戻す」で確認後、この領域の記録が削除され、発行済みQRが失効します。タブを閉じても即時には削除されません。
+
+[役割別の操作と送信結果の見方](docs/screens-and-flows.md) · [データの分離と回収](docs/data-model.md#ブラウザーごとのデータ分離)
+
+</details>
 
 ## 設計の見どころ
 
 | 課題 | 採用した方法 | 実装と検証 |
 | --- | --- | --- |
-| 名簿同期前の打刻を誰の履歴に残すか | 外部IDで本人の履歴を分けます。完全な名簿との一対一の照合が成立したときに履歴を引き継ぎます。 | [本人識別](backend/src/main/java/jp/example/attendance/identity/ExternalIdentityRegistry.java) · [同期](backend/src/main/java/jp/example/attendance/organization/OrganizationSyncService.java) · [統合テスト](backend/src/test/java/jp/example/attendance/PendingIdentityApiIT.java) |
-| 異動や兼務があっても閲覧範囲を守れるか | 同期による割当と手動割当を区別し、サーバーで子孫部署まで解決します。出勤管理と入館照合で判定を共用します。 | [範囲判定](backend/src/main/java/jp/example/attendance/team/OrganizationRepository.java) · [同期テスト](backend/src/test/java/jp/example/attendance/OrganizationSyncApiIT.java) |
-| 送信の失敗や重複をどう扱うか | 社員コードが未確定の間は試行回数を消費しません。既打刻、再試行できる失敗、結果不明を分け、結果不明の行は自動再送を止めます。 | [送信処理](backend/src/main/java/jp/example/attendance/zacbatch/ZacAttendanceBatchService.java) · [送信テスト](backend/src/test/java/jp/example/attendance/ZacAttendanceBatchApiIT.java) |
+| 名簿同期前の打刻を誰の履歴に残すか | 外部IDで本人の履歴を分けます。完全な名簿との一対一の照合が成立したときに履歴を引き継ぎます。 | [設計](docs/organization-sync-and-delivery.md#本人の識別と履歴の紐付け) · [本人識別](backend/src/main/java/jp/example/attendance/identity/ExternalIdentityRegistry.java) · [同期](backend/src/main/java/jp/example/attendance/organization/OrganizationSyncService.java) · [統合テスト](backend/src/test/java/jp/example/attendance/PendingIdentityApiIT.java) |
+| 異動や兼務があっても閲覧範囲を守れるか | 同期による割当と手動割当を区別し、サーバーで子孫部署まで解決します。出勤管理と入館照合で判定を共用します。 | [権限表](docs/system-overview.md#利用者と権限) · [範囲判定](backend/src/main/java/jp/example/attendance/team/OrganizationRepository.java) · [同期テスト](backend/src/test/java/jp/example/attendance/OrganizationSyncApiIT.java) |
+| 送信の失敗や重複をどう扱うか | 社員コードが未確定の間は試行回数を消費しません。既打刻、再試行できる失敗、結果不明を分け、結果不明の行は自動再送を止めます。 | [状態と再送条件](docs/organization-sync-and-delivery.md#保存状態) · [送信処理](backend/src/main/java/jp/example/attendance/zacbatch/ZacAttendanceBatchService.java) · [送信テスト](backend/src/test/java/jp/example/attendance/ZacAttendanceBatchApiIT.java) |
 
 ## 主な機能
 
@@ -36,11 +45,11 @@
 - 部署担当範囲に基づく出勤状況と入館照合
 - 管理者権限、イベント担当者権限、閲覧割当と権限監査
 - QR印刷デザイン、背景画像の登録・選択・解除・削除、PNG出力
-- 架空組織の同期と、ローカル模擬ZACへの打刻送信
+- 架空組織の同期と模擬ZACへの打刻送信。ブラウザー版はアプリ内の模擬処理、PC版はローカルの模擬HTTPサーバーを使用
 
 ## PCデモ
 
-公開リンクを使わず、ローカルで自動実行する手順です。必要なものはNode.js 22.12以上、npm、Java 21、Maven、Docker Desktop、Microsoft Edgeです。デモは架空データと新しい使い捨てPostgreSQL、loopback限定の模擬ZACを使います。既存DBや外部サービスには接続しません。
+公開リンクを使わず、ローカルで自動実行する手順です。WindowsでNode.js 22.12以上、npm、Java 21、Maven、Docker Desktop、Microsoft Edgeを用意します。デモは架空データと新しい使い捨てPostgreSQL、loopback限定の模擬ZACを使います。既存DBや外部サービスには接続しません。
 
 リポジトリのルートで実行します。
 

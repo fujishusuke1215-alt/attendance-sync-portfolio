@@ -80,7 +80,7 @@ Javaのパッケージとフロントエンドのビルドが完了したら、�
 pwsh backend/scripts/test-public-demo.ps1
 ~~~
 
-[検証スクリプト](../backend/scripts/test-public-demo.ps1) は使い捨てのPostgreSQLと `public-demo` のJavaプロセスを起動します。開始操作の前に出社QRが未発行であることをAPIで確認します。[専用のPlaywrightテスト](../frontend/e2e/public-demo.spec.ts) では、固定入口と静的開始QR、領域の作成・再開・リセット、狭幅での空状態、社員別の打刻、同期前後の模擬送信、イベント出席・CSV、入館照合4区分、部署範囲、背景付きQR印刷、別ブラウザー分離を検証します。公開先のDB接続情報は使いません。スクリプトは終了時にアプリ・DBコンテナを停止し、環境変数を元に戻します。
+[検証スクリプト](../backend/scripts/test-public-demo.ps1) は使い捨てのPostgreSQLと `public-demo` のJavaプロセスを起動します。開始操作の前に出社QRが未発行であることをAPIで確認します。[専用のPlaywrightテスト](../frontend/e2e/public-demo) では、固定入口と静的開始QR、領域の作成・再開・リセット、狭幅での空状態、社員別の打刻、同期前後の模擬送信、イベント出席・CSV、入館照合4区分、部署範囲、背景付きQR印刷、別ブラウザー分離を検証します。[各テストの準備と片付け](../frontend/e2e/public-demo/workspace.ts)はローカルの使い捨てサーバーに限定し、テストごとにブラウザー専用のデータ領域を解放します。公開先のDB接続情報は使いません。スクリプトは終了時にアプリ・DBコンテナを停止し、環境変数を元に戻します。
 
 静的QR画像は `frontend/public/demo-start.png` です。読み取り先はREADMEのリンクと同じ `https://attendance-sync-portfolio-demo.onrender.com/demo/start` で、QR自体に社員ID・Cookie・打刻トークンは含みません。デコード検証は公開デモのPlaywrightで行います。
 
@@ -97,7 +97,7 @@ pwsh backend/scripts/test-public-demo.ps1 -AppImage attendance-local-check
 
 ## 実行結果の読み方
 
-2026年12月17日のローカル検証です。Java 21、Maven 3.9.12、Node.js 22.23.5、npm 10.9.9、PowerShell 7、Edge、使い捨てPostgreSQL 17.12で確認しました。外部の公開サーバーは検証対象に含めていません。
+2026年12月17日のローカル検証です。Java 21、Maven 3.9.12、Node.js 22.23.5、npm 10.9.9、PowerShell 7、Edge、使い捨てPostgreSQL 17.12で確認しました。表の件数は使い捨てDBを使った自動テストです。公開URLからの動作確認は含めていません。
 
 | 検証範囲 | 結果と確認内容 |
 | --- | --- |
@@ -105,7 +105,7 @@ pwsh backend/scripts/test-public-demo.ps1 -AppImage attendance-local-check
 | PostgreSQL統合 | 141件合格。空DB、旧版の架空データ、年初・月初、同時操作、権限とトランザクションの取消 |
 | Playwright通常 | 57件合格。PC専用1件を除外し、次の手順で別途実行 |
 | PC自動デモ | 1件合格。模擬先が受けた1要求2行の社員コードと元のJST打刻時刻を確認。再実行で送信・累計試行の増加なし |
-| ブラウザーデモ | JAR起動とDocker実イメージで同じ22件を検証。ヘルス応答・入口・JS・CSS・PNGの配信と固定QRの復号も確認 |
+| ブラウザーデモ | 27件。JAR起動とDockerイメージで同じ条件を検証。ヘルス応答・入口・JS・CSS・SVG・PNGの配信と固定QRの復号も確認 |
 | 整形・ビルド | Java 134ファイルのSpotless、`npm ci`、Prettier、型チェック、Viteビルドに成功 |
 
 ### 結果を確認するポイント
@@ -113,7 +113,7 @@ pwsh backend/scripts/test-public-demo.ps1 -AppImage attendance-local-check
 - **同期と送信**　連携待ち本人のDB行だけを対象に、保留2件・送信状態0件・試行0回を確認します。同期後は同一実行で2件が各1回成功し、再実行後も同じです。APIが返したJST日付、DBの元の2時刻、送信状態が記録した打刻時刻をマイクロ秒単位で照合します。
 - **再開と別タブ**　別ブラウザーは独立した領域を持ちます。同じブラウザーでは選択社員が変わったら以前の画面を閉じ、受付後には当日状態・履歴の表示を更新します。リセット後の旧QRは受け付けません。応答喪失時は再送の前に状態を確認します。
 - **月替わりと入館**　当月・前月を比べる履歴、月初の前日打刻、品質保証部と営業部の違い、兼務者の範囲、入館CSVの再取込前後の4区分を確認します。固定日時の試験は[公開用データのテスト](../backend/src/test/java/jp/example/attendance/demo/PublicDemoSeedIT.java)にあります。
-- **画面と操作**　PCと390px幅で入口から本人履歴、管理者への切替、送信までを確認します。キーボードの本文スキップ、狭幅の並べ替え、印刷設定の保存拒否とPNGの読取も検証します。物理端末のカメラと紙の読み取りは別途確認が必要です。
+- **画面と操作**　PCと360px・390px幅で入口から本人履歴、管理者への切替、送信までを確認します。名簿同期後の打刻時刻、管理者の自己解除後の操作制限、社員切替の応答が途切れた場合も検証します。キーボードの本文スキップ、狭幅の並べ替え、印刷設定の保存拒否とPNGの読取も検証します。物理端末のカメラと紙の読み取りは別途確認が必要です。
 
 ## 現在未実装の外部運用
 
