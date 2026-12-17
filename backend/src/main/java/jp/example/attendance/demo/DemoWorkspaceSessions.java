@@ -10,7 +10,6 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
-import org.flywaydb.core.Flyway;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -59,37 +58,48 @@ class DemoWorkspaceSessions {
   // Flyway needs more than one connection. Queue cold starts outside the four-connection pool.
   // Ordinary API requests and existing sessions never take this monitor.
   private synchronized DemoWorkspaceSession initialize() {
-    UUID id = UUID.randomUUID();
-    String cookie = randomToken(32);
-    String cookieHash = hash(cookie);
-    String schema = "demo_" + id.toString().replace("-", "");
-    transaction.executeWithoutResult(status -> reserve(id, cookieHash, schema));
     long started = System.nanoTime();
-    try {
-      Flyway.configure()
-          .dataSource(physicalDataSource)
-          .schemas(schema)
-          .defaultSchema(schema)
-          .createSchemas(true)
-          .locations("classpath:db/migration", "classpath:db/dev", "classpath:db/public-demo")
-          .load()
-          .migrate();
-      int initialized =
-          jdbc.update(
-              "UPDATE public.demo_workspace_sessions SET status = 'ready', last_seen_at = clock_timestamp() "
-                  + "WHERE workspace_id = ? AND status = 'initializing'",
-              id);
-      if (initialized != 1) throw new IllegalStateException("Demo reservation expired.");
-    } catch (RuntimeException exception) {
-      LOGGER.error(
-          "Fictional browser workspace initialization failed ({})",
-          exception.getClass().getSimpleName());
+    // The fixtures use both transaction and wall-clock dates. Discard a never-exposed
+    // workspace that crossed midnight in Japan and retry once for the new date.
+    for (int attempt = 0; attempt < 2; attempt++) {
+      UUID id = UUID.randomUUID();
+      String cookie = randomToken(32);
+      String cookieHash = hash(cookie);
+      String schema = "demo_" + id.toString().replace("-", "");
+      transaction.executeWithoutResult(status -> reserve(id, cookieHash, schema));
+      try {
+        FreshDemoMigration.install(physicalDataSource, schema);
+        if (markReady(id)) {
+          long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+          LOGGER.info("Initialized fictional browser workspace in {} ms", elapsed);
+          return new DemoWorkspaceSession(id, schema, cookieHash, null, cookie, true, elapsed);
+        }
+      } catch (RuntimeException exception) {
+        LOGGER.error(
+            "Fictional browser workspace initialization failed ({})",
+            exception.getClass().getSimpleName());
+        transaction.executeWithoutResult(status -> rollbackInitialization(id, schema));
+        throw exception;
+      }
       transaction.executeWithoutResult(status -> rollbackInitialization(id, schema));
-      throw exception;
     }
-    long initializedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
-    LOGGER.info("Initialized fictional browser workspace in {} ms", initializedMillis);
-    return new DemoWorkspaceSession(id, schema, cookieHash, null, cookie, true, initializedMillis);
+    throw new IllegalStateException("Unable to initialize samples for one JST day.");
+  }
+
+  private boolean markReady(UUID id) {
+    return Boolean.TRUE.equals(
+        jdbc.queryForObject(
+            """
+            UPDATE public.demo_workspace_sessions
+            SET status = CASE WHEN (created_at AT TIME ZONE 'Asia/Tokyo')::date
+                                   = (clock_timestamp() AT TIME ZONE 'Asia/Tokyo')::date
+                              THEN 'ready' ELSE 'initializing' END,
+                last_seen_at = clock_timestamp()
+            WHERE workspace_id = ? AND status = 'initializing'
+            RETURNING status = 'ready'
+            """,
+            Boolean.class,
+            id));
   }
 
   private void reserve(UUID id, String cookieHash, String schema) {
@@ -105,6 +115,8 @@ class DemoWorkspaceSessions {
             Integer.class,
             RETENTION_HOURS);
     if (active >= MAX_ACTIVE_WORKSPACES) throw new DemoWorkspaceCapacityException();
+    // Claim only a new schema. A name collision rolls the reservation back without touching it.
+    jdbc.execute("CREATE SCHEMA " + schema);
     jdbc.update(
         "INSERT INTO public.demo_workspace_sessions "
             + "(workspace_id, cookie_hash, schema_name, status) VALUES (?, ?, ?, 'initializing')",

@@ -55,7 +55,7 @@ class DemoSessionController {
         jdbc.sql(
                 "SELECT EXISTS (SELECT 1 FROM flyway_schema_history "
                     + "WHERE version = :version AND success)")
-            .param("version", "107")
+            .param("version", FreshDemoMigration.VERSION)
             .query(Boolean.class)
             .single();
     return new Session(

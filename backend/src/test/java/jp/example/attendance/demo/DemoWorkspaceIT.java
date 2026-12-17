@@ -10,19 +10,23 @@ import java.time.ZoneOffset;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
 import jp.example.attendance.AttendanceApplication;
 import jp.example.attendance.DisposablePostgres;
 import jp.example.attendance.identity.AdministratorAccess;
 import jp.example.attendance.identity.IdentityProvider.Identity;
 import jp.example.attendance.organization.OrganizationSyncService;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -261,6 +265,136 @@ class DemoWorkspaceIT {
       reservations.forEach(
           id -> jdbc.update("DELETE FROM public.demo_workspace_sessions WHERE workspace_id=?", id));
     }
+  }
+
+  @Test
+  void newBrowserWorkspaceAgreesWithAllIndividualFlywayScripts(
+      @Autowired @Qualifier("physicalDataSource") DataSource source) {
+    DemoWorkspaceContext.clear();
+    String reference = "reference_" + UUID.randomUUID().toString().replace("-", "");
+    try {
+      var baseline =
+          Flyway.configure()
+              .dataSource(source)
+              .schemas(reference)
+              .defaultSchema(reference)
+              .locations("classpath:db/migration", "classpath:db/dev", "classpath:db/public-demo")
+              .load()
+              .migrate();
+      assertThat(baseline.migrationsExecuted).isEqualTo(29);
+      assertThat(
+              jdbc.queryForList(
+                  "SELECT version FROM "
+                      + workspace.schema()
+                      + ".flyway_schema_history WHERE success AND version IS NOT NULL",
+                  String.class))
+          .containsExactly("107");
+      var expected = DemoSchemaSnapshot.read(jdbc, reference);
+      assertThat(expected.rows())
+          .containsKeys("employees", "event_attendances", "access_log_entries");
+      var actual = DemoSchemaSnapshot.read(jdbc, workspace.schema());
+      assertThat(actual.definitions()).isEqualTo(expected.definitions());
+      assertThat(actual.organization()).isEqualTo(expected.organization());
+      // Only date-dependent fixtures can vary if the two builds straddle midnight in Japan.
+      if (Boolean.TRUE.equals(
+          jdbc.queryForObject(
+              """
+          SELECT (created_at AT TIME ZONE 'Asia/Tokyo')::date =
+                 (clock_timestamp() AT TIME ZONE 'Asia/Tokyo')::date
+          FROM public.demo_workspace_sessions WHERE workspace_id = ?
+          """,
+              Boolean.class,
+              workspace.id()))) {
+        assertThat(actual.rows()).isEqualTo(expected.rows());
+      }
+    } finally {
+      jdbc.execute("DROP SCHEMA IF EXISTS " + reference + " CASCADE");
+    }
+  }
+
+  @Test
+  void midnightDuringInitializationReplacesOnlyTheUnpublishedWorkspace() {
+    DemoWorkspaceContext.clear();
+    jdbc.execute("CREATE TABLE public.test_first_reservation (original text)");
+    try {
+      installReservationTrigger(
+          """
+          IF NOT EXISTS (SELECT FROM public.test_first_reservation) THEN
+              INSERT INTO public.test_first_reservation VALUES (NEW.schema_name);
+              NEW.created_at := clock_timestamp() - interval '1 day';
+          END IF;
+          """);
+      var afterMidnight = sessions.open(null);
+      try {
+        var abandoned =
+            jdbc.queryForObject("SELECT original FROM public.test_first_reservation", String.class);
+        assertThat(abandoned).isNotEqualTo(afterMidnight.schema());
+        assertThat(schemaExists(abandoned)).isFalse();
+        assertThat(
+                jdbc.queryForObject(
+                    "SELECT count(*) FROM public.demo_workspace_sessions WHERE schema_name=?",
+                    Integer.class,
+                    abandoned))
+            .isZero();
+        assertThat(sessions.find(afterMidnight.cookieValue())).isPresent();
+        assertThat(sessions.find(workspace.cookieValue())).isPresent();
+      } finally {
+        sessions.reset(afterMidnight);
+      }
+    } finally {
+      dropReservationTrigger();
+      jdbc.execute("DROP TABLE public.test_first_reservation");
+    }
+  }
+
+  @Test
+  void failedProvisioningLeavesNeitherSchemaNorReservationAndCanRetry() {
+    DemoWorkspaceContext.clear();
+    var before = allocatedSchemas();
+    try {
+      installReservationTrigger(
+          """
+          IF NEW.status = 'ready' THEN RAISE EXCEPTION 'fixture rejects publication'; END IF;
+          """);
+      assertThatThrownBy(() -> sessions.open(null)).isInstanceOf(DataAccessException.class);
+      assertThat(allocatedSchemas()).isEqualTo(before);
+      assertThat(sessions.find(workspace.cookieValue())).isPresent();
+    } finally {
+      dropReservationTrigger();
+    }
+    var retry = sessions.open(null);
+    try {
+      assertThat(sessions.find(retry.cookieValue())).isPresent();
+    } finally {
+      sessions.reset(retry);
+    }
+  }
+
+  private java.util.List<String> allocatedSchemas() {
+    return jdbc.queryForList(
+        """
+        SELECT nspname FROM pg_namespace WHERE nspname ~ '^demo_[0-9a-f]{32}$'
+        UNION ALL SELECT schema_name FROM public.demo_workspace_sessions
+        ORDER BY 1
+        """,
+        String.class);
+  }
+
+  private void installReservationTrigger(String body) {
+    jdbc.execute(
+        "CREATE FUNCTION public.test_reservation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+            + body
+            + " RETURN NEW; END; $$");
+    jdbc.execute(
+        """
+        CREATE TRIGGER test_reservation BEFORE INSERT OR UPDATE OF status
+        ON public.demo_workspace_sessions FOR EACH ROW EXECUTE FUNCTION public.test_reservation()
+        """);
+  }
+
+  private void dropReservationTrigger() {
+    jdbc.execute("DROP TRIGGER IF EXISTS test_reservation ON public.demo_workspace_sessions");
+    jdbc.execute("DROP FUNCTION IF EXISTS public.test_reservation()");
   }
 
   private boolean schemaExists(String schema) {
