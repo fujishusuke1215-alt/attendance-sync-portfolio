@@ -40,6 +40,7 @@ export function Dashboard({
   managementEnabled,
   officeRevision,
   publicDemo,
+  switchDemoEmployee,
   initialView = "today",
   feedback,
   resetAccount,
@@ -49,6 +50,7 @@ export function Dashboard({
   managementEnabled: boolean;
   officeRevision: number;
   publicDemo: boolean;
+  switchDemoEmployee?: (employee: "admin" | "pending") => void;
   initialView?: View;
   feedback?: QrFeedback;
   resetAccount: () => void;
@@ -57,8 +59,11 @@ export function Dashboard({
   const [view, setView] = useState<View>(initialView);
   const [selfRevoked, setSelfRevoked] = useState(false);
   const [eventAccessCheckedAgain, setEventAccessCheckedAgain] = useState(false);
-  const { resource: profile, retry: refreshProfile } =
-    useResource<EmployeeProfile>("/api/v1/me", employee);
+  const {
+    resource: profile,
+    retry: refreshProfile,
+    refreshing,
+  } = useResource<EmployeeProfile>("/api/v1/me", employee);
   const canViewTeam =
     managementEnabled &&
     profile.kind === "success" &&
@@ -94,29 +99,45 @@ export function Dashboard({
   const activeView =
     profile.kind === "loading" || available[view] ? view : "today";
   const [month, setMonth] = useState(tokyoMonth);
-  const receipt =
+  const officeReceipt =
     feedback?.scope === "office" &&
     (feedback.kind === "created" || feedback.kind === "existing")
-      ? feedback.record.checkedAt
-      : feedback?.kind === "error"
-        ? feedback.code
-        : "initial";
+      ? feedback.record
+      : undefined;
+  const receipt =
+    officeReceipt?.checkedAt ??
+    (feedback?.kind === "error" ? feedback.code : "initial");
   const stamp = officeRevision + ":" + receipt;
 
   const account = { employee, resetAccount };
+  const demoHandoff =
+    profile.kind === "success" &&
+    publicDemo &&
+    employee === "pending" &&
+    profile.value.zacStatus === "pending" &&
+    officeReceipt &&
+    (activeView === "today" ||
+      (activeView === "history" && month === officeReceipt.date.slice(0, 7)));
 
   function renderPanel() {
+    // Refreshing the same administrator's grants must not discard the editor's result.
+    const keepEditor = activeView === "permissions" && refreshing;
+    if (!available[activeView] && !keepEditor) {
+      return (
+        <p role="status" className="loading">
+          利用できる機能を確認しています。
+        </p>
+      );
+    }
     switch (activeView) {
       case "attendance":
         return (
-          available.attendance && (
-            <AttendanceWorkspace
-              {...account}
-              canViewTeam={canViewTeam}
-              canViewEvents={canViewEvents}
-              onEventAccessDenied={eventAccessDenied}
-            />
-          )
+          <AttendanceWorkspace
+            {...account}
+            canViewTeam={canViewTeam}
+            canViewEvents={canViewEvents}
+            onEventAccessDenied={eventAccessDenied}
+          />
         );
       case "attendance-qr":
         return <AttendanceQrPanel {...account} publicDemo={publicDemo} />;
@@ -138,7 +159,15 @@ export function Dashboard({
         );
       case "demo-delivery":
         return (
-          <DemoDeliveryPanel {...account} onAccessDenied={refreshProfile} />
+          <DemoDeliveryPanel
+            {...account}
+            onAccessDenied={refreshProfile}
+            viewNewHireHistory={
+              switchDemoEmployee
+                ? () => switchDemoEmployee("pending")
+                : undefined
+            }
+          />
         );
       case "access-logs":
         return (
@@ -231,43 +260,54 @@ export function Dashboard({
             イベント担当者権限が解除されたため、イベント管理を閉じました。
           </p>
         )}
+      {profile.kind === "success" && view === "demo-delivery" && !canManage && (
+        <p className="notice" role="alert">
+          この社員には組織同期・模擬送信の管理者権限がありません。別の管理者を選んでください。
+        </p>
+      )}
       {renderPanel()}
       {publicDemo &&
+        employee === "pending" &&
+        activeView === "history" &&
         profile.kind === "success" &&
-        profile.value.zacStatus === "pending" &&
-        ((activeView === "today" &&
-          feedback?.scope === "office" &&
-          (feedback.kind === "created" || feedback.kind === "existing")) ||
-          activeView === "history") && (
-          <section
-            className="notice notice-quiet demo-next-step"
-            aria-label="次の体験"
-          >
-            {activeView === "today" ? (
-              <>
-                <p>月別履歴で打刻時刻を確認できます。</p>
+        profile.value.zacStatus === "linked" && (
+          <p role="status" className="notice notice-success linked-summary">
+            名簿と連携済みです。同期前の打刻も元の時刻で確認できます。
+          </p>
+        )}
+      {demoHandoff && (
+        <section
+          className="notice notice-quiet demo-next-step"
+          aria-label="次の体験"
+        >
+          {activeView === "today" ? (
+            <>
+              <p>次に、本人の履歴で打刻時刻を確認します。</p>
+              <button className="button" onClick={() => setView("history")}>
+                月別履歴を見る
+              </button>
+            </>
+          ) : (
+            <>
+              <p>
+                管理者に切り替え、名簿の同期前と同期後で送信結果を比べます。
+              </p>
+              <div className="permission-actions">
                 <button
-                  className="button button-secondary"
-                  onClick={() => setView("history")}
+                  className="button"
+                  disabled={!switchDemoEmployee}
+                  onClick={() => switchDemoEmployee?.("admin")}
                 >
-                  月別履歴を見る
+                  管理者に切り替えて同期へ
                 </button>
-              </>
-            ) : (
-              <>
-                <p>
-                  履歴を確認したら、管理者に切り替えて「組織同期・模擬送信」で名簿の連携と送信を試せます。
-                </p>
-                <button
-                  className="button button-secondary"
-                  onClick={resetAccount}
-                >
+                <button className="text-button" onClick={resetAccount}>
                   社員選択に戻る
                 </button>
-              </>
-            )}
-          </section>
-        )}
+              </div>
+            </>
+          )}
+        </section>
+      )}
     </>
   );
 }

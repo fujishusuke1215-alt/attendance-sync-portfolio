@@ -412,6 +412,11 @@ test("fixed browser entry, empty state, QR, resume and reset", async ({
     .locator('script[type="module"][src]')
     .first()
     .getAttribute("src");
+  const icon = await page.locator('link[rel="icon"]').getAttribute("href");
+  expect(icon).toMatch(/^\/assets\/mark-[\w-]+\.svg$/);
+  const iconResponse = await page.request.get(icon!);
+  expect(iconResponse.ok()).toBeTruthy();
+  expect(iconResponse.headers()["content-type"]).toMatch(/^image\/svg\+xml/);
   const stylesheet = await page
     .locator('link[rel="stylesheet"]')
     .first()
@@ -1093,4 +1098,188 @@ test("lost preparation and sync responses guide users to history or the roster w
     await expect(page.getByRole("alert")).toContainText(reason);
   }
   expect(posts).toBe(2);
+});
+
+for (const width of [1280, 360]) {
+  test(
+    "guided handoff preserves the employee and the original time at " +
+      width +
+      "px",
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: width === 1280 ? 768 : 800 });
+      const writes: string[] = [];
+      page.on("request", (request) => {
+        const path = new URL(request.url()).pathname;
+        if (request.method() === "POST" && path.startsWith("/api/v1/"))
+          writes.push(path);
+      });
+      await beginFreshWorkspace(page);
+      const button = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      const fits = async () =>
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= window.innerWidth,
+          ),
+        ).toBeTruthy();
+      await fits();
+      await button("新入社員として出社を記録").click();
+      await expect(page.getByText("出社を記録しました")).toBeVisible();
+      await expect(button("月別履歴を見る")).toBeInViewport({ ratio: 1 });
+      await button("月別履歴を見る").click();
+      const times = page
+        .getByRole("list", { name: "月内の打刻" })
+        .locator("time");
+      await expect(times).toHaveCount(1);
+      const original = await times.first().getAttribute("datetime");
+      expect(original).toBeTruthy();
+      await expect(button("管理者に切り替えて同期へ")).toBeInViewport({
+        ratio: 1,
+      });
+      await button("管理者に切り替えて同期へ").click();
+      await expect(page.locator(".identity strong")).toHaveText("管理者");
+      await expect(
+        page.getByRole("heading", { name: "組織同期・模擬送信" }),
+      ).toBeVisible();
+      await expect(
+        page.getByText(/まだ模擬送信を実行していません/),
+      ).toBeVisible();
+      expect(writes).toEqual(["/api/v1/me/check-ins"]);
+      await fits();
+      const send = button("模擬送信を1回実行");
+      const summary = page.getByRole("status", { name: "模擬送信結果" });
+      await button("前日分の架空打刻を用意").click();
+      await expect(
+        page.getByText(/架空の前日打刻を追加しました/),
+      ).toBeVisible();
+      await send.click();
+      await expect(summary).toContainText("社員コード未確定で保留: 2件");
+      await expect(summary).toContainText("送信試行: 0件");
+      await button("架空の月初名簿を同期").click();
+      await expect(page.getByText(/1件、社員へ紐付けました/)).toBeVisible();
+      await expect(summary).toContainText("名簿同期前の送信結果");
+      await expect(summary).not.toContainText("連携を待っています");
+      await send.click();
+      await expect(summary).toContainText("受理: 2件");
+      await send.click();
+      await expect(summary).toContainText("追加で送信する打刻はありません");
+      await expect(summary).toContainText("送信試行: 0件");
+      await fits();
+      await button("新入社員に切り替えて履歴を見る").click();
+      await expect(page.locator(".identity strong")).toHaveText(
+        "架空の新入社員",
+      );
+      await expect(
+        page.getByRole("heading", { name: "月別履歴" }),
+      ).toBeVisible();
+      await expect(times.first()).toBeVisible();
+      await expect(
+        page.locator('time[datetime="' + original + '"]'),
+      ).toHaveCount(1);
+      await expect(page.getByText(/名簿と連携済みです/)).toBeVisible();
+      await expect(button("組織同期・模擬送信")).toHaveCount(0);
+      await expect(page.getByText(/ZAC連携待ちです/)).toHaveCount(0);
+      await fits();
+      expect(writes).toEqual([
+        "/api/v1/me/check-ins",
+        "/api/v1/admin/demo/past-check-in",
+        "/api/v1/admin/demo/attendance-batch",
+        "/api/v1/admin/organization-sync",
+        "/api/v1/admin/demo/attendance-batch",
+        "/api/v1/admin/demo/attendance-batch",
+      ]);
+    },
+  );
+}
+
+test("new hire without a receipt is not prompted to sync an empty history", async ({
+  page,
+}) => {
+  await beginFreshWorkspace(page);
+  await chooseAccount(page, "架空の新入社員");
+  await page.getByRole("button", { name: "月別履歴", exact: true }).click();
+  await expect(page.getByText("この月の打刻はありません。")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "管理者に切り替えて同期へ" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText(/履歴を確認したら、管理者に切り替えて/),
+  ).toHaveCount(0);
+});
+
+test("the shortcut waits for granted access and does not request admin data after self-revocation", async ({
+  page,
+}) => {
+  await beginFreshWorkspace(page);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("管理者として開く").click();
+  const target = page.getByLabel("対象の社員");
+  const self = target.locator("option").filter({ hasText: /（自分）$/ });
+  await expect(self).toHaveCount(1);
+  await target.selectOption({ label: await self.innerText() });
+  await button("管理者権限を解除").click();
+  await button("変更を確定").click();
+  await expect(
+    page.getByText("自分の管理者権限を解除しました。"),
+  ).toBeVisible();
+  await button("社員を切り替える").click();
+  await button("新入社員として出社を記録").click();
+  await button("月別履歴を見る").click();
+  const profile = gate();
+  let adminReads = 0;
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname.startsWith("/api/v1/admin/")) adminReads++;
+  });
+  await page.route("**/api/v1/me", async (route) => {
+    await profile.wait;
+    await route.continue();
+  });
+  try {
+    await button("管理者に切り替えて同期へ").click();
+    await expect(
+      page.getByText("利用できる機能を確認しています。"),
+    ).toBeVisible();
+    await expect(button("模擬送信を1回実行")).toHaveCount(0);
+  } finally {
+    profile.release();
+  }
+  await expect(page.getByRole("alert")).toContainText("管理者権限がありません");
+  await expect(page.getByRole("heading", { name: "今日の出社" })).toBeVisible();
+  expect(adminReads).toBe(0);
+});
+
+test("a lost direct account selection reply rechecks the session without replaying a punch", async ({
+  page,
+}) => {
+  await beginFreshWorkspace(page);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  let writes = 0;
+  page.on("request", (r) => {
+    if (
+      r.method() === "POST" &&
+      new URL(r.url()).pathname.startsWith("/api/v1/")
+    )
+      writes++;
+  });
+  await button("新入社員として出社を記録").click();
+  await button("月別履歴を見る").click();
+  await expect(page.getByRole("list", { name: "月内の打刻" })).toBeVisible();
+  let selections = 0;
+  await page.route("**/demo/session", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    selections++;
+    const result = await route.fetch();
+    expect(result.ok()).toBeTruthy();
+    expect((await result.json()).employee).toBe("admin");
+    await route.abort("failed");
+  });
+  await button("管理者に切り替えて同期へ").click();
+  await expect(page.locator(".identity strong")).toHaveText("管理者");
+  await expect(page.getByRole("heading", { name: "今日の出社" })).toBeVisible();
+  await expect(button("組織同期・模擬送信")).toBeVisible();
+  await expect(page.getByText("出社を記録しました")).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "月内の打刻" })).toHaveCount(0);
+  expect([selections, writes]).toEqual([1, 1]);
 });

@@ -54,5 +54,10 @@ export function useRequest<T>(
   const retry = useCallback(() => {
     setAttempt((count) => count + 1);
   }, []);
-  return { resource, retry };
+  // Distinguish a refresh of this exact request from a first load or a change of actor.
+  const refreshing =
+    response?.load === load &&
+    response.attempt !== attempt &&
+    response.resource.kind === "success";
+  return { resource, retry, refreshing };
 }

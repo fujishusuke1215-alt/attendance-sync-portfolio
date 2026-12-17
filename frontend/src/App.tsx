@@ -63,7 +63,8 @@ export function App() {
         restartEntry={restartEntry}
       />
       <footer>
-        架空の社員を選ぶデモです。実Entra ID・実ZACには接続しません。
+        <span>架空の社員を使ったデモです。</span>
+        <span>実際のEntra IDやZACには接続しません。</span>
       </footer>
     </div>
   );
@@ -188,6 +189,14 @@ function EntrySession({
         restartEntry();
         return;
       }
+      // A shortcut can switch directly between the two example accounts.
+      // Leave the previous QR receipt behind, just as on a normal sign-out.
+      if (
+        screen.kind === "ready" &&
+        screen.employee !== null &&
+        employee !== null
+      )
+        clear();
       announceBrowserSessionChange();
       setInitializationMillis(0);
       setInitialView(employee === null ? "today" : view);
@@ -197,6 +206,17 @@ function EntrySession({
     } catch (error) {
       if (signal.aborted) return;
       const code = errorCode(error);
+      if (
+        screen.kind === "ready" &&
+        screen.employee !== null &&
+        employee !== null
+      ) {
+        // A lost selection reply may already have replaced the shared actor.
+        clear();
+        announceBrowserSessionChange();
+        restartEntry();
+        return;
+      }
       if (code === "preview_required") setScreen({ kind: "blocked", code });
       else setFailure(code);
     } finally {
@@ -388,6 +408,15 @@ function EntrySession({
               screen.kind === "ready" && screen.managementEnabled
             }
             publicDemo={screen.kind === "ready" && screen.publicDemo === true}
+            switchDemoEmployee={
+              screen.kind === "ready" && screen.publicDemo === true && !busy
+                ? (selected) =>
+                    void changeEmployee(
+                      selected,
+                      selected === "admin" ? "demo-delivery" : "history",
+                    )
+                : undefined
+            }
             initialView={initialView}
             officeRevision={officeRevision}
             feedback={feedback}
