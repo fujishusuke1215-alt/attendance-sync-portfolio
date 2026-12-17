@@ -46,7 +46,7 @@ class EventQrService {
                         state(
                             occurrence,
                             repository.current(id).filter(Current::active).orElse(null),
-                            canModify(occurrence))))
+                            statusOf(occurrence))))
         .orElseGet(() -> result(Outcome.MISSING));
   }
 
@@ -70,8 +70,7 @@ class EventQrService {
   private Change change(UUID id, UUID actor, String action, String expectedRevision) {
     administrators.lockAssignmentsForRead();
     if (!administrators.allows(actor)) {
-      if (repository.occurrence(id).isPresent())
-        repository.audit(id, actor, action, "denied", null);
+      repository.auditDenialIfKnown(id, actor, action);
       return result(Outcome.DENIED);
     }
     Long expected = parseRevision(expectedRevision);
@@ -86,7 +85,8 @@ class EventQrService {
     var previous = repository.current(id);
     long revision = previous.map(Current::revision).orElse(0L);
     long activeRevision = previous.filter(Current::active).map(Current::revision).orElse(0L);
-    if (!canModify(occurrence.get())) {
+    EventStatus status = statusOf(occurrence.get());
+    if (status == EventStatus.ENDED) {
       repository.audit(id, actor, action, "ended", revision);
       return result(Outcome.ENDED);
     }
@@ -96,15 +96,14 @@ class EventQrService {
     }
     Current next = repository.advance(id, revision + 1);
     repository.audit(id, actor, action, "changed", next.revision());
-    return new Change(Outcome.OK, state(occurrence.get(), next, true));
+    return new Change(Outcome.OK, state(occurrence.get(), next, status));
   }
 
-  private boolean canModify(Occurrence occurrence) {
-    return EventStatus.on(occurrence.startDate(), occurrence.endDate(), EventStatus.today(clock))
-        != EventStatus.ENDED;
+  private EventStatus statusOf(Occurrence occurrence) {
+    return EventStatus.on(occurrence.startDate(), occurrence.endDate(), EventStatus.today(clock));
   }
 
-  private State state(Occurrence occurrence, Current current, boolean canModify) {
+  private State state(Occurrence occurrence, Current current, EventStatus status) {
     Issued issued =
         current == null
             ? null
@@ -112,7 +111,8 @@ class EventQrService {
                 Long.toString(current.revision()),
                 current.issuedAt(),
                 tokens.forEvent(occurrence.id(), current.revision(), current.nonce()));
-    return new State(occurrence, canModify, issued);
+    return new State(
+        occurrence, status != EventStatus.ENDED, status == EventStatus.IN_PROGRESS, issued);
   }
 
   private static Change result(Outcome outcome) {
@@ -148,7 +148,7 @@ class EventQrService {
 
   record AuditHistory(Outcome outcome, List<AuditEntry> entries) {}
 
-  record State(Occurrence occurrence, boolean canModify, Issued current) {}
+  record State(Occurrence occurrence, boolean canModify, boolean canCheckIn, Issued current) {}
 
   record Issued(String revision, Instant issuedAt, String token) {}
 }

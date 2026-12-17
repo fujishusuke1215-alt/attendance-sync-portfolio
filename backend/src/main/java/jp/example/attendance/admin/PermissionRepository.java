@@ -8,18 +8,15 @@ import java.util.UUID;
 import jp.example.attendance.admin.PermissionModels.Department;
 import jp.example.attendance.admin.PermissionModels.Directory;
 import jp.example.attendance.admin.PermissionModels.Employee;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
 class PermissionRepository {
   private final JdbcClient jdbc;
-  private final JdbcTemplate template;
 
-  PermissionRepository(JdbcClient jdbc, JdbcTemplate template) {
+  PermissionRepository(JdbcClient jdbc) {
     this.jdbc = jdbc;
-    this.template = template;
   }
 
   boolean hasOtherAdministrator(UUID employeeId) {
@@ -43,11 +40,11 @@ class PermissionRepository {
         .optional();
   }
 
-  boolean isDepartment(String id) {
-    return jdbc.sql("SELECT EXISTS (SELECT 1 FROM departments WHERE id = :id)")
+  Optional<Boolean> departmentActive(String id) {
+    return jdbc.sql("SELECT active FROM departments WHERE id = :id")
         .param("id", id)
         .query(Boolean.class)
-        .single();
+        .optional();
   }
 
   Directory directory(UUID actor) {
@@ -77,7 +74,11 @@ class PermissionRepository {
                         grants(row, "organization_grants")))
             .list();
     var departments =
-        jdbc.sql("SELECT id, display_name, parent_id FROM departments ORDER BY display_name, id")
+        jdbc.sql(
+                """
+                SELECT id, display_name, parent_id, active
+                FROM departments ORDER BY display_name, id
+                """)
             .query(Department.class)
             .list();
     return new Directory(actor, employees, departments);

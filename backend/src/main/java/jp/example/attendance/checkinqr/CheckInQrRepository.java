@@ -61,7 +61,10 @@ class CheckInQrRepository {
   List<AuditEntry> recentAudit() {
     return jdbc.sql(
             """
-            SELECT a.id, a.actor_id, e.display_name, a.occurred_at, a.action, a.outcome, a.revision
+            SELECT a.id, a.actor_id,
+                   CASE WHEN a.actor_id = '00000000-0000-4000-8000-000000000099'::uuid
+                        THEN 'ブラウザーデモの体験開始' ELSE e.display_name END AS display_name,
+                   a.occurred_at, a.action, a.outcome, a.revision
             FROM attendance_qr_audit a
             LEFT JOIN employees e ON e.id = a.actor_id
             ORDER BY a.id DESC LIMIT 25

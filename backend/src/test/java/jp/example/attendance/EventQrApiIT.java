@@ -57,7 +57,9 @@ class EventQrApiIT extends PostgresApiTestSupport {
     var unissued = createOccurrence();
     clock.set("2026-12-05T14:59:59Z");
     String first = issue(id);
-    assertThat(token(status(id, SCOPED_ADMIN))).isEqualTo(first);
+    var upcoming = status(id, SCOPED_ADMIN);
+    assertThat(token(upcoming)).isEqualTo(first);
+    assertThat(upcoming.required("canCheckIn").booleanValue()).isFalse();
     assertThat(audit(id).size()).isEqualTo(1);
     assertProblem(send(path(id), ADMIN, null, "POST"), 409, "qr_state_changed");
     assertProblem(
@@ -65,6 +67,7 @@ class EventQrApiIT extends PostgresApiTestSupport {
     clock.set("2026-12-07T14:59:59.999999Z");
     var updated = send(path(id) + "/rotate", SCOPED_ADMIN, revision("1"));
     assertThat(updated.statusCode()).isEqualTo(200);
+    assertThat(body(updated).required("canCheckIn").booleanValue()).isTrue();
     String next = token(body(updated));
     assertThat(next).isNotEqualTo(first);
     assertProblem(send(path(id) + "/rotate", ADMIN, revision("1")), 409, "qr_state_changed");
@@ -72,6 +75,7 @@ class EventQrApiIT extends PostgresApiTestSupport {
     clock.set(ENDED);
     var ended = status(id, ADMIN);
     assertThat(ended.path("canModify").booleanValue()).isFalse();
+    assertThat(ended.required("canCheckIn").booleanValue()).isFalse();
     assertThat(token(ended)).isEqualTo(next);
     assertThat(status(unissued, ADMIN).path("current").isNull()).isTrue();
     assertProblem(send(path(id) + "/rotate", ADMIN, revision("2")), 409, "event_qr_ended");

@@ -12,7 +12,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class CheckInRepository {
+public class CheckInRepository {
   private static final RowMapper<CheckIn> CHECK_IN =
       (row, index) ->
           new CheckIn(
@@ -47,7 +47,7 @@ class CheckInRepository {
             () -> new CheckIn.Result(findForDate(employeeId, checkIn.date()).orElseThrow(), false));
   }
 
-  Optional<CheckIn> findForDate(UUID employeeId, LocalDate date) {
+  public Optional<CheckIn> findForDate(UUID employeeId, LocalDate date) {
     return jdbc.sql(
             """
                         SELECT attendance_date, checked_at

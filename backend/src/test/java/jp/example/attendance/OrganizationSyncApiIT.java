@@ -702,6 +702,21 @@ class OrganizationSyncApiIT extends PostgresApiTestSupport {
     assertThat(synchronizer.synchronize(ADMIN_UUID, snapshot()).outcome()).isEqualTo("completed");
   }
 
+  @Test
+  void countsMembershipsRemovedByRetiringADepartmentOnlyOnce() {
+    synchronizer.synchronize(ADMIN_UUID, snapshot());
+    var reassigned = snapshot(employee("DEMO-008", "社員C", true, "STAFF", List.of()));
+    var closed =
+        new OrganizationSnapshot(
+            true,
+            reassigned.departments().stream()
+                .filter(d -> !d.code().equals("FICTIONAL-SALES-WEST"))
+                .toList(),
+            reassigned.employees());
+    assertThat(synchronizer.synchronize(ADMIN_UUID, closed).affiliationsRemoved()).isEqualTo(1);
+    assertThat(synchronizer.synchronize(ADMIN_UUID, closed).affiliationsRemoved()).isZero();
+  }
+
   private static OrganizationSnapshot snapshot(Employee... changes) {
     var departments =
         List.of(

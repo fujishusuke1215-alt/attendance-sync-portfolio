@@ -101,6 +101,20 @@ class EventQrRepository {
         .update();
   }
 
+  void auditDenialIfKnown(UUID id, UUID actor, String action) {
+    // Pending identities have no employee row. Both foreign keys must exist to audit a denial.
+    jdbc.sql(
+            """
+        INSERT INTO event_qr_audit (occurrence_id, actor_id, action, outcome)
+        SELECT o.id, e.id, :action, 'denied' FROM event_occurrences o
+        JOIN employees e ON e.id = :actor WHERE o.id = :id
+        """)
+        .param("id", id)
+        .param("actor", actor)
+        .param("action", action)
+        .update();
+  }
+
   void revokeSeries(UUID id) {
     jdbc.sql(
             """

@@ -36,6 +36,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(
+    args = {"--spring.config.location=classpath:/", "--server.address=127.0.0.1"},
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     classes = {AttendanceApplication.class, PostgresApiTestSupport.TestClockConfiguration.class})
 @ActiveProfiles("dev")
@@ -77,7 +78,7 @@ abstract class PostgresApiTestSupport {
   @BeforeEach
   void resetTestState() {
     clock.set(Instant.EPOCH.toString());
-    // The connection is restricted to the disposable database by databaseUrl().
+    // DisposablePostgres restricts the connection to the integration test database.
     new ResourceDatabasePopulator(
             false,
             false,
@@ -93,9 +94,7 @@ abstract class PostgresApiTestSupport {
 
   @DynamicPropertySource
   static void isolatedDatabaseAndCredentials(DynamicPropertyRegistry registry) {
-    registry.add("spring.datasource.url", PostgresApiTestSupport::databaseUrl);
-    registry.add("spring.datasource.username", () -> "attendance_it");
-    registry.add("spring.datasource.password", PostgresApiTestSupport::databasePassword);
+    DisposablePostgres.configure(registry);
     registry.add("ATTENDANCE_DEV_TOKEN_A", () -> EMPLOYEE_A);
     registry.add("ATTENDANCE_DEV_TOKEN_B", () -> EMPLOYEE_B);
     registry.add("ATTENDANCE_DEV_TOKEN_OBSERVER", () -> OBSERVER);
@@ -226,25 +225,8 @@ abstract class PostgresApiTestSupport {
   }
 
   static Connection openDirectConnection() throws SQLException {
-    return DriverManager.getConnection(databaseUrl(), "attendance_it", databasePassword());
-  }
-
-  static String databaseUrl() {
-    String url = System.getenv("ATTENDANCE_IT_JDBC_URL");
-    if (url == null
-        || !url.matches("jdbc:postgresql://127\\.0\\.0\\.1:[0-9]+/attendance_it_[0-9a-f]{32}")) {
-      throw new IllegalStateException(
-          "Run backend/scripts/test-postgres.ps1 to provision the test DB.");
-    }
-    return url;
-  }
-
-  static String databasePassword() {
-    String password = System.getenv("ATTENDANCE_IT_DB_PASSWORD");
-    if (password == null || !password.matches("[0-9A-F]{48}")) {
-      throw new IllegalStateException("The disposable PostgreSQL password is missing.");
-    }
-    return password;
+    return DriverManager.getConnection(
+        DisposablePostgres.databaseUrl(), "attendance_it", DisposablePostgres.databasePassword());
   }
 
   @TestConfiguration(proxyBeanMethods = false)

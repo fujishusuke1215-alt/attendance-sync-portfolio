@@ -23,12 +23,13 @@ class PublicDemoDataSourceConfiguration {
     dataSource.setJdbcUrl(url);
     dataSource.setUsername(username);
     dataSource.setPassword(password);
+    dataSource.setSchema(WorkspaceSchemaDataSource.DEFAULT_SCHEMA);
     return dataSource;
   }
 
   @Bean
   @Primary
-  DataSource demoWorkspaceDataSource(@Qualifier("physicalDataSource") DataSource physical) {
+  DataSource demoWorkspaceDataSource(@Qualifier("physicalDataSource") HikariDataSource physical) {
     return new WorkspaceSchemaDataSource(physical);
   }
 }

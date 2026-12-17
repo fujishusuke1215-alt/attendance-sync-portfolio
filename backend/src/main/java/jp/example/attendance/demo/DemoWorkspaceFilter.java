@@ -47,65 +47,81 @@ class DemoWorkspaceFilter extends OncePerRequestFilter {
       throws ServletException, IOException {
     secureHeaders(response);
     String path = request.getRequestURI();
-    String cookie = cookieValue(request);
     boolean sessionEndpoint = path.equals("/demo/session");
-    if (sessionEndpoint
-        && (HttpMethod.GET.matches(request.getMethod())
-            || HttpMethod.POST.matches(request.getMethod()))) {
-      if (!sameOriginWrite(request, response)) return;
-      DemoWorkspaceSession session;
-      try {
-        session = sessions.open(cookie);
-      } catch (DemoWorkspaceSessions.DemoWorkspaceCapacityException full) {
-        writeProblem(response, HttpStatus.SERVICE_UNAVAILABLE, "demo_capacity");
-        return;
-      } catch (RuntimeException unavailable) {
-        writeProblem(response, HttpStatus.SERVICE_UNAVAILABLE, "demo_unavailable");
-        return;
-      }
-      if (session.cookieValue() != null && !session.cookieValue().equals(cookie)) {
-        response.addHeader(
-            HttpHeaders.SET_COOKIE,
-            DemoWorkspaceSessions.COOKIE_NAME
-                + "="
-                + session.cookieValue()
-                + "; Path=/; HttpOnly; SameSite=Lax; Max-Age="
-                + DemoWorkspaceSessions.COOKIE_MAX_AGE_SECONDS
-                + (request.isSecure()
-                        || "https".equalsIgnoreCase(request.getHeader("X-Forwarded-Proto"))
-                    ? "; Secure"
-                    : ""));
-      }
-      request.setAttribute(SESSION_ATTRIBUTE, session);
-      DemoWorkspaceContext.set(session.context());
-      try {
-        chain.doFilter(request, response);
-      } finally {
-        DemoWorkspaceContext.clear();
-      }
+    boolean experienceEndpoint = path.equals("/demo/experience/office-check-in");
+    boolean reset = path.equals("/demo/reset") && HttpMethod.POST.matches(request.getMethod());
+    boolean api = path.startsWith("/api/v1/");
+    boolean entry =
+        (sessionEndpoint || experienceEndpoint)
+            && (HttpMethod.GET.matches(request.getMethod())
+                || HttpMethod.POST.matches(request.getMethod()));
+    if (!reset && !entry && !api) {
+      chain.doFilter(request, response);
       return;
     }
+    if (!sameOriginWrite(request, response)) return;
 
-    if (path.startsWith("/api/v1/")) {
-      if (!sameOriginWrite(request, response)) return;
-      DemoWorkspaceSession session = sessions.find(cookie).orElse(null);
-      String selected = session == null ? null : session.selectedEmployee();
-      if (selected == null || !selected.equals(request.getHeader("X-Demo-Employee"))) {
+    DemoWorkspaceSession session;
+    String cookie = cookieValue(request);
+    // Only translate failures during session lookup and provisioning. MVC owns API errors.
+    try {
+      session = sessionEndpoint ? sessions.open(cookie) : sessions.find(cookie).orElse(null);
+      if (reset) {
+        if (session != null) sessions.reset(session);
+        setCookie(request, response, "", 0);
+        response.setStatus(HttpStatus.NO_CONTENT.value());
+        return;
+      }
+      if (api
+          && (session == null
+              || session.selectedEmployee() == null
+              || !session.selectedEmployee().equals(request.getHeader("X-Demo-Employee"))
+              || !sessions.touch(session))) {
         writeProblem(response, HttpStatus.UNAUTHORIZED, "authentication_required");
         return;
       }
-      sessions.touch(session);
-      request.setAttribute(SESSION_ATTRIBUTE, session);
-      DemoWorkspaceContext.set(session.context());
-      try {
-        String bearer = tokens.issue(session.id(), selected);
-        chain.doFilter(new BearerRequest(request, bearer), response);
-      } finally {
-        DemoWorkspaceContext.clear();
-      }
+    } catch (DemoWorkspaceSessions.DemoWorkspaceCapacityException full) {
+      writeProblem(response, HttpStatus.SERVICE_UNAVAILABLE, "demo_capacity");
+      return;
+    } catch (RuntimeException unavailable) {
+      writeProblem(response, HttpStatus.SERVICE_UNAVAILABLE, "demo_unavailable");
       return;
     }
-    chain.doFilter(request, response);
+    if (session == null) {
+      writeProblem(response, HttpStatus.UNAUTHORIZED, "demo_session_required");
+      return;
+    }
+    if (session.newWorkspace()) {
+      setCookie(
+          request, response, session.cookieValue(), DemoWorkspaceSessions.COOKIE_MAX_AGE_SECONDS);
+    }
+    request.setAttribute(SESSION_ATTRIBUTE, session);
+    DemoWorkspaceContext.set(session.context());
+    try {
+      HttpServletRequest authenticated =
+          api
+              ? new BearerRequest(request, tokens.issue(session.id(), session.selectedEmployee()))
+              : request;
+      chain.doFilter(authenticated, response);
+    } finally {
+      DemoWorkspaceContext.clear();
+    }
+  }
+
+  private static void setCookie(
+      HttpServletRequest request, HttpServletResponse response, String value, int age) {
+    boolean secure =
+        request.isSecure()
+            || "https"
+                .equalsIgnoreCase(firstForwarded(request.getHeader("X-Forwarded-Proto"), null));
+    response.addHeader(
+        HttpHeaders.SET_COOKIE,
+        DemoWorkspaceSessions.COOKIE_NAME
+            + "="
+            + value
+            + "; Path=/; HttpOnly; SameSite=Lax; Max-Age="
+            + age
+            + (secure ? "; Secure" : ""));
   }
 
   private static final class BearerRequest extends HttpServletRequestWrapper {
@@ -143,7 +159,10 @@ class DemoWorkspaceFilter extends OncePerRequestFilter {
     }
     try {
       URI actual = URI.create(origin);
-      if (!actual.getScheme().equalsIgnoreCase(scheme)
+      if (!("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
+          || !scheme.equalsIgnoreCase(actual.getScheme())
+          || actual.getHost() == null
+          || actual.getRawUserInfo() != null
           || actual.getRawAuthority() == null
           || !actual.getRawAuthority().equalsIgnoreCase(host)
           || (actual.getRawPath() != null && !actual.getRawPath().isEmpty())

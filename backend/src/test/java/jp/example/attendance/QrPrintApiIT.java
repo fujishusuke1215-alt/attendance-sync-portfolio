@@ -2,6 +2,8 @@ package jp.example.attendance;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import jakarta.servlet.Filter;
+import jakarta.servlet.ServletInputStream;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.net.URI;
@@ -12,13 +14,70 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.imageio.ImageIO;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.context.WebApplicationContext;
 
 class QrPrintApiIT extends PostgresApiTestSupport {
   private static final String BACKGROUNDS = "/api/v1/admin/qr-print-backgrounds";
   @LocalServerPort private int port;
+
+  @Test
+  void readsBackgroundBodyWithoutHoldingADatabaseConnection(
+      @Autowired WebApplicationContext context, @Autowired DataSource dataSource) throws Exception {
+    var connectionHeld = new AtomicReference<Boolean>();
+    var request =
+        new MockHttpServletRequest(context.getServletContext(), "POST", BACKGROUNDS) {
+          @Override
+          public ServletInputStream getInputStream() {
+            connectionHeld.set(TransactionSynchronizationManager.hasResource(dataSource));
+            return super.getInputStream();
+          }
+        };
+    request.addHeader("Authorization", "Bearer " + ADMIN);
+    request.setParameter("name", "架空の背景");
+    request.setContentType("image/png");
+    request.setContent(image("png", 80, 60));
+    var mvc =
+        MockMvcBuilders.webAppContextSetup(context)
+            .addFilters(context.getBean("springSecurityFilterChain", Filter.class))
+            .build();
+
+    var response = mvc.perform(servletContext -> request).andReturn().getResponse();
+
+    assertThat(response.getStatus()).isEqualTo(201);
+    assertThat(connectionHeld.get()).isEqualTo(false);
+  }
+
+  @Test
+  void rechecksAdministratorAfterWaitingToSaveTheInspectedImage() throws Exception {
+    var png = image("png", 80, 60);
+    try (var change = openDirectConnection();
+        var observer = openDirectConnection();
+        var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+      change.setAutoCommit(false);
+      try (var statement =
+          change.prepareStatement("DELETE FROM employee_administrators WHERE employee_id = ?")) {
+        statement.setObject(1, UUID.fromString(ADMIN_ID));
+        assertThat(statement.executeUpdate()).isEqualTo(1);
+        var request = pool.submit(() -> upload(ADMIN, "image/png", png));
+        awaitWaitingStatements(observer, "LOCK TABLE employee_administrators IN SHARE MODE%", 1);
+        change.commit();
+        assertProblem(request.get(8, TimeUnit.SECONDS), 403, "access_denied");
+      } finally {
+        change.rollback();
+      }
+    }
+    assertThat(jdbc.sql("SELECT count(*) FROM qr_print_backgrounds").query(Long.class).single())
+        .isZero();
+  }
 
   @Test
   void validatesAndReusesBackgroundsWithoutChangingTheQr() throws Exception {

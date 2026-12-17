@@ -56,7 +56,7 @@ final class PermissionModels {
       List<String> departmentGrants,
       List<String> organizationDepartmentGrants) {}
 
-  record Department(String id, String displayName, String parentId) {}
+  record Department(String id, String displayName, String parentId, boolean active) {}
 
   record Directory(UUID actorId, List<Employee> employees, List<Department> departments) {}
 

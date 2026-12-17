@@ -3,7 +3,6 @@ package jp.example.attendance.identity;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Isolation;
@@ -13,18 +12,18 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class ExternalIdentityRegistry {
   private final JdbcClient jdbc;
-  private final JdbcTemplate template;
+  private final OrganizationSnapshotLock snapshotLock;
 
-  ExternalIdentityRegistry(JdbcClient jdbc, JdbcTemplate template) {
+  ExternalIdentityRegistry(JdbcClient jdbc, OrganizationSnapshotLock snapshotLock) {
     this.jdbc = jdbc;
-    this.template = template;
+    this.snapshotLock = snapshotLock;
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public IdentityProvider.Identity authenticate(VerifiedExternalIdentity claim) {
-    lockOrganizationSync();
+    snapshotLock.acquire();
     String email = CorporateEmail.normalize(claim.verifiedEmail());
-    var existing = findSubject(claim.tenantId(), claim.objectId(), true);
+    var existing = findSubject(claim.tenantId(), claim.objectId());
     if (existing.isPresent()) return identity(existing.get(), claim);
 
     UUID shadowId = UUID.randomUUID();
@@ -42,12 +41,9 @@ public class ExternalIdentityRegistry {
           .optional();
     }
 
-    lockOrganizationSync();
+    snapshotLock.acquire();
     var row =
-        findSubject(
-                identity.externalIdentity().tenantId(),
-                identity.externalIdentity().objectId(),
-                true)
+        findSubject(identity.externalIdentity().tenantId(), identity.externalIdentity().objectId())
             .orElse(null);
     if (row == null || row.state().equals("disabled")) return Optional.empty();
     if (row.state().equals("pending")) return Optional.of(row.id());
@@ -58,7 +54,7 @@ public class ExternalIdentityRegistry {
   }
 
   public void lockForOrganizationSync() {
-    lockOrganizationSync();
+    snapshotLock.acquire();
     jdbc.sql("SELECT id FROM employee_external_identities ORDER BY tenant_id, object_id FOR UPDATE")
         .query(UUID.class)
         .list();
@@ -102,11 +98,10 @@ public class ExternalIdentityRegistry {
         .update();
   }
 
-  private Optional<IdentityRow> findSubject(UUID tenant, UUID object, boolean forUpdate) {
+  private Optional<IdentityRow> findSubject(UUID tenant, UUID object) {
     return jdbc.sql(
-            "SELECT id, state, employee_id, verified_email_normalized, display_name "
-                + "FROM employee_external_identities WHERE tenant_id = :tenant AND object_id = :object"
-                + (forUpdate ? " FOR UPDATE" : ""))
+            "SELECT id, state, employee_id "
+                + "FROM employee_external_identities WHERE tenant_id = :tenant AND object_id = :object FOR UPDATE")
         .param("tenant", tenant)
         .param("object", object)
         .query(
@@ -114,9 +109,7 @@ public class ExternalIdentityRegistry {
                 new IdentityRow(
                     row.getObject("id", UUID.class),
                     row.getString("state"),
-                    row.getObject("employee_id", UUID.class),
-                    row.getString("verified_email_normalized"),
-                    row.getString("display_name")))
+                    row.getObject("employee_id", UUID.class)))
         .optional();
   }
 
@@ -162,12 +155,7 @@ public class ExternalIdentityRegistry {
     return name.trim();
   }
 
-  private void lockOrganizationSync() {
-    // Shared with OrganizationSyncRepository; identity linking and a full snapshot serialize.
-    template.execute("SELECT pg_advisory_xact_lock(271828, 182845)");
-  }
-
   public record PendingIdentity(UUID id, String email, String displayName) {}
 
-  record IdentityRow(UUID id, String state, UUID employeeId, String email, String displayName) {}
+  record IdentityRow(UUID id, String state, UUID employeeId) {}
 }

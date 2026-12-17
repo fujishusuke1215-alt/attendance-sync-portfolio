@@ -8,22 +8,15 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
 class OrganizationSyncRepository {
   private final JdbcClient jdbc;
-  private final JdbcTemplate template;
 
-  OrganizationSyncRepository(JdbcClient jdbc, JdbcTemplate template) {
+  OrganizationSyncRepository(JdbcClient jdbc) {
     this.jdbc = jdbc;
-    this.template = template;
-  }
-
-  void lockOrganizationSync() {
-    template.execute("SELECT pg_advisory_xact_lock(271828, 182845)");
   }
 
   Map<String, EmployeeState> employeesBySourceCode() {
@@ -166,6 +159,7 @@ class OrganizationSyncRepository {
                 + "AND check_in.attendance_date = sync_state.attendance_date "
                 + "AND sync_state.employee_id = :employee "
                 + "AND sync_state.state IN ('succeeded', 'already_recorded') "
+                + "AND sync_state.attempt_count < 5 "
                 + "AND sync_state.last_attempted_at IS DISTINCT FROM check_in.checked_at")
         .param("employee", employeeId)
         .update();

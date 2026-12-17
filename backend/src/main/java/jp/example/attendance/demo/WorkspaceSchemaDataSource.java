@@ -1,79 +1,44 @@
 package jp.example.attendance.demo;
 
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Proxy;
+import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
-import javax.sql.DataSource;
 import org.springframework.jdbc.datasource.AbstractDataSource;
 
-/** Selects the current browser workspace schema whenever a pooled connection is borrowed. */
+/** Hikari restores the configured default schema when a workspace connection is returned. */
 final class WorkspaceSchemaDataSource extends AbstractDataSource {
-  private final DataSource delegate;
+  static final String DEFAULT_SCHEMA = "public";
+  private final HikariDataSource pool;
 
-  WorkspaceSchemaDataSource(DataSource delegate) {
-    this.delegate = delegate;
+  WorkspaceSchemaDataSource(HikariDataSource pool) {
+    if (!DEFAULT_SCHEMA.equals(pool.getSchema())) {
+      throw new IllegalStateException("The demo pool must reset connections to the public schema.");
+    }
+    this.pool = pool;
   }
 
   @Override
   public Connection getConnection() throws SQLException {
-    return scope(delegate.getConnection());
+    return scope(pool.getConnection());
   }
 
   @Override
   public Connection getConnection(String username, String password) throws SQLException {
-    return scope(delegate.getConnection(username, password));
+    return scope(pool.getConnection(username, password));
   }
 
   private static Connection scope(Connection connection) throws SQLException {
-    DemoWorkspaceContext.Workspace workspace;
     try {
-      workspace = DemoWorkspaceContext.current();
-    } catch (IllegalStateException outsideRequest) {
+      var workspace = DemoWorkspaceContext.find();
+      if (workspace.isPresent()) connection.setSchema(workspace.get().schema());
       return connection;
+    } catch (SQLException | RuntimeException | Error failure) {
+      try {
+        connection.close();
+      } catch (SQLException | RuntimeException | Error closeFailure) {
+        failure.addSuppressed(closeFailure);
+      }
+      throw failure;
     }
-    String previousSchema = connection.getSchema();
-    connection.setSchema(workspace.schema());
-    return (Connection)
-        Proxy.newProxyInstance(
-            Connection.class.getClassLoader(),
-            new Class<?>[] {Connection.class},
-            (proxy, method, arguments) -> {
-              if (method.getName().equals("close") && method.getParameterCount() == 0) {
-                SQLException failure = null;
-                try {
-                  connection.setSchema(previousSchema);
-                } catch (SQLException exception) {
-                  failure = exception;
-                }
-                try {
-                  connection.close();
-                } catch (SQLException exception) {
-                  if (failure == null) failure = exception;
-                  else failure.addSuppressed(exception);
-                }
-                if (failure != null) throw failure;
-                return null;
-              }
-              if (method.getName().equals("unwrap")
-                  && arguments != null
-                  && arguments.length == 1
-                  && arguments[0] instanceof Class<?> type
-                  && type.isInstance(proxy)) {
-                return type.cast(proxy);
-              }
-              if (method.getName().equals("isWrapperFor")
-                  && arguments != null
-                  && arguments.length == 1
-                  && arguments[0] instanceof Class<?> type
-                  && type.isInstance(proxy)) {
-                return true;
-              }
-              try {
-                return method.invoke(connection, arguments);
-              } catch (InvocationTargetException exception) {
-                throw exception.getCause();
-              }
-            });
   }
 }

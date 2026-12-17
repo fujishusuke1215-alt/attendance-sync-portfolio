@@ -184,6 +184,50 @@ class PermissionApiIT extends PostgresApiTestSupport {
   }
 
   @Test
+  void grantsAndRevokesTheSeededWestSalesDepartment() throws Exception {
+    String scope = PERMISSION_TARGET + B_ID + "/view-grants/";
+    String west = scope + "sales_west";
+    assertProblem(send(scope + "_west", ADMIN, null, "PUT"), 400, "invalid_request");
+    assertChanged(west, ADMIN, "PUT", true);
+    assertChanged(west, ADMIN, "PUT", false);
+    var team = send("/api/v1/team-attendance", EMPLOYEE_B, null);
+    assertThat(team.statusCode()).isEqualTo(200);
+    assertThat(membersOf(team))
+        .extracting(member -> member.path("displayName").stringValue())
+        .containsExactly("社員C");
+    assertChanged(west, ADMIN, "DELETE", true);
+    assertProfile(EMPLOYEE_B, false, false);
+  }
+
+  @Test
+  void inactiveDepartmentsAllowRemovingOldGrantsButRejectNewOnes() throws Exception {
+    String existing = PERMISSION_TARGET + B_ID + "/view-grants/app_development";
+    String fresh = PERMISSION_TARGET + A_ID + "/view-grants/app_development";
+    long start = latestAuditId();
+    assertChanged(existing, ADMIN, "PUT", true);
+    assertProfile(EMPLOYEE_B, false, true);
+    jdbc.sql("UPDATE departments SET active = false WHERE id = 'app_development'").update();
+    assertProfile(EMPLOYEE_B, false, false);
+
+    var departments = body(send(PERMISSIONS, ADMIN, null)).path("departments");
+    var inactive =
+        StreamSupport.stream(departments.spliterator(), false)
+            .filter(entry -> "app_development".equals(entry.path("id").stringValue()))
+            .findFirst()
+            .orElseThrow();
+    assertThat(inactive.path("active").booleanValue()).isFalse();
+    assertProblem(send(fresh, ADMIN, null, "PUT"), 404, "permission_target_not_found");
+    assertChanged(existing, ADMIN, "DELETE", true);
+    assertChanged(existing, ADMIN, "DELETE", false);
+    assertThat(auditSince(start))
+        .extracting(entry -> entry.path("action").stringValue())
+        .containsExactly("view_revoke", "view_grant");
+    jdbc.sql("UPDATE departments SET active = true WHERE id = 'app_development'").update();
+    assertProfile(EMPLOYEE_A, false, false);
+    assertProfile(EMPLOYEE_B, false, false);
+  }
+
+  @Test
   void allowsSelfRevocationButProtectsTheLastActiveAdministrator() throws Exception {
     String original = PERMISSION_TARGET + ADMIN_ID + "/administrator";
     String other = PERMISSION_TARGET + SCOPED_ADMIN_ID + "/administrator";

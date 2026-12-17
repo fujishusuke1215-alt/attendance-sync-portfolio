@@ -17,8 +17,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -36,10 +39,16 @@ class QrPrintBackgroundController {
   };
   private final AdministratorAccess administrators;
   private final QrPrintRepository repository;
+  private final TransactionTemplate uploads;
 
-  QrPrintBackgroundController(AdministratorAccess administrators, QrPrintRepository repository) {
+  QrPrintBackgroundController(
+      AdministratorAccess administrators,
+      QrPrintRepository repository,
+      PlatformTransactionManager transactionManager) {
     this.administrators = administrators;
     this.repository = repository;
+    this.uploads = new TransactionTemplate(transactionManager);
+    this.uploads.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
 
   @GetMapping
@@ -63,7 +72,6 @@ class QrPrintBackgroundController {
   }
 
   @PostMapping(consumes = {MediaType.IMAGE_PNG_VALUE, MediaType.IMAGE_JPEG_VALUE})
-  @Transactional
   ResponseEntity<QrPrintRepository.Background> create(
       @AuthenticationPrincipal Identity actor,
       @RequestParam("name") String name,
@@ -79,9 +87,13 @@ class QrPrintBackgroundController {
     if (bytes.length > maxBytes) throw problem(HttpStatus.valueOf(413), "qr_background_too_large");
     String format = MediaType.parseMediaType(request.getContentType()).getSubtype();
     var background = inspect(title, format, bytes);
-    administrators.lockAssignmentsForRead();
-    requireAdministrator(actor);
-    repository.addBackground(background, "image/" + format, bytes, actor.employeeId());
+    // Receive and decode before borrowing a connection for the authorized write.
+    uploads.executeWithoutResult(
+        transaction -> {
+          administrators.lockAssignmentsForRead();
+          requireAdministrator(actor);
+          repository.addBackground(background, "image/" + format, bytes, actor.employeeId());
+        });
     return ResponseEntity.status(HttpStatus.CREATED).body(background);
   }
 

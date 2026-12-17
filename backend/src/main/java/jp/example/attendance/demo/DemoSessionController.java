@@ -3,6 +3,7 @@ package jp.example.attendance.demo;
 import jp.example.attendance.web.ApiProblems;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -17,15 +18,17 @@ import tools.jackson.databind.JsonNode;
 @Profile("public-demo")
 class DemoSessionController {
   private final DemoWorkspaceSessions sessions;
+  private final JdbcClient jdbc;
 
-  DemoSessionController(DemoWorkspaceSessions sessions) {
+  DemoSessionController(DemoWorkspaceSessions sessions, JdbcClient jdbc) {
     this.sessions = sessions;
+    this.jdbc = jdbc;
   }
 
   @GetMapping
   Session current(
       @RequestAttribute(DemoWorkspaceFilter.SESSION_ATTRIBUTE) DemoWorkspaceSession session) {
-    return session(session.selectedEmployee());
+    return session(session.selectedEmployee(), session);
   }
 
   @PostMapping
@@ -37,12 +40,31 @@ class DemoSessionController {
     String employee = value == null || value.isNull() ? null : value.asString(null);
     if (employee == null && value != null && !value.isNull()) throw invalidRequest();
     if (employee != null && !DemoAccountDirectory.contains(employee)) throw invalidRequest();
-    sessions.selectEmployee(session, employee);
-    return session(employee);
+    if (!sessions.selectEmployee(session, employee)) {
+      throw new ErrorResponseException(
+          HttpStatus.UNAUTHORIZED,
+          ApiProblems.create(
+              HttpStatus.UNAUTHORIZED, "demo_session_required", "Reopen the demo session."),
+          null);
+    }
+    return session(employee, session);
   }
 
-  private Session session(String employee) {
-    return new Session(employee, true, true);
+  private Session session(String employee, DemoWorkspaceSession workspace) {
+    boolean currentSamples =
+        jdbc.sql(
+                "SELECT EXISTS (SELECT 1 FROM flyway_schema_history "
+                    + "WHERE version = :version AND success)")
+            .param("version", "107")
+            .query(Boolean.class)
+            .single();
+    return new Session(
+        employee,
+        true,
+        true,
+        !workspace.newWorkspace(),
+        currentSamples,
+        workspace.initializedMillis());
   }
 
   private static ErrorResponseException invalidRequest() {
@@ -53,5 +75,11 @@ class DemoSessionController {
         null);
   }
 
-  record Session(String employee, boolean managementEnabled, boolean publicDemo) {}
+  record Session(
+      String employee,
+      boolean managementEnabled,
+      boolean publicDemo,
+      boolean resumeAvailable,
+      boolean currentSampleData,
+      long initializedMillis) {}
 }

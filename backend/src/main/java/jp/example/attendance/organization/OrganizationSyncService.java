@@ -54,7 +54,6 @@ public class OrganizationSyncService {
   private OrganizationSyncResult synchronizeSnapshot(UUID actor, OrganizationSnapshot snapshot) {
     // Share the exact lock used by administrator grant/revoke and final-admin checks.
     administrators.lockAssignmentsForChange();
-    repository.lockOrganizationSync();
     externalIdentities.lockForOrganizationSync();
     if (!administrators.allows(actor)) {
       repository.recordSyncAttempt(actor, "denied");
@@ -89,12 +88,11 @@ public class OrganizationSyncService {
     }
     repository.deactivateMissingDepartments(
         orderedDepartments.stream().map(Department::code).toList());
-    repository.deactivateMembershipsInInactiveDepartments();
+    int affiliationsRemoved = repository.deactivateMembershipsInInactiveDepartments();
 
     int deactivatedCount = 0;
     int reactivatedCount = 0;
     int affiliationsAdded = 0;
-    int affiliationsRemoved = 0;
     for (var incoming : snapshot.employees()) {
       EmployeeState previous = currentEmployees.get(incoming.code());
       UUID id =

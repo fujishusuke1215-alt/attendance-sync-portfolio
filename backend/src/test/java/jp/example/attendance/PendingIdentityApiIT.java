@@ -175,6 +175,77 @@ class PendingIdentityApiIT extends PostgresApiTestSupport {
   }
 
   @Test
+  void aPendingIdentityCannotIssueOrRotateEventQrEvenForAKnownOccurrence() throws Exception {
+    clock.set("2026-10-08T00:00:00Z");
+    var event =
+        body(
+            send(
+                "/api/v1/admin/events",
+                ADMIN,
+                "{\"name\":\"受付の権限確認\",\"startDate\":\"2026-10-08\"}"));
+    var occurrence = event.path("occurrences").get(0).path("id").stringValue();
+    String path = "/api/v1/admin/event-occurrences/" + occurrence + "/qr";
+    assertProblem(send(path, ZAC_PENDING, null, "POST"), 403, "access_denied");
+    assertProblem(
+        send(path + "/rotate", ZAC_PENDING, "{\"expectedRevision\":\"1\"}"), 403, "access_denied");
+    assertProblem(
+        send(
+            "/api/v1/admin/event-occurrences/" + UUID.randomUUID() + "/qr",
+            ZAC_PENDING,
+            null,
+            "POST"),
+        403,
+        "access_denied");
+    assertThat(body(send(path, ADMIN, null)).path("current").isNull()).isTrue();
+    assertProblem(send(path, EMPLOYEE_A, null, "POST"), 403, "access_denied");
+    assertThat(
+            jdbc.sql(
+                    "SELECT count(*) FROM event_qr_audit WHERE outcome = 'denied' AND actor_id = :actor")
+                .param("actor", UUID.fromString(A_ID))
+                .query(Integer.class)
+                .single())
+        .isEqualTo(1);
+  }
+
+  @Test
+  void changingTheRosterCodeAloneDoesNotReassignTheSameExternalSubject() throws Exception {
+    clock.set("2026-12-31T14:59:59Z");
+    assertThat(send(BASE, ZAC_PENDING, qrBody(issueQrToken())).statusCode()).isEqualTo(201);
+    UUID original = pendingId();
+    OrganizationSnapshot full = snapshotSource.snapshot();
+    synchronizer.synchronize(UUID.fromString(ADMIN_ID), full);
+    var replacement =
+        new OrganizationSnapshot(
+            true,
+            full.departments(),
+            full.employees().stream()
+                .map(
+                    e ->
+                        e.code().equals("DEMO-011")
+                            ? new OrganizationSnapshot.Employee(
+                                "DEMO-NEW", "別の社員", true, true, "STAFF", List.of(), e.sourceEmail())
+                            : e)
+                .toList());
+    assertThat(
+            synchronizer
+                .synchronize(UUID.fromString(ADMIN_ID), replacement)
+                .externalIdentitiesLinked())
+        .isZero();
+    assertThat(send(TODAY, ZAC_PENDING, null).statusCode()).isEqualTo(403);
+    assertThat(
+            jdbc.sql(
+                    "SELECT employee_id FROM employee_external_identities WHERE state = 'disabled'")
+                .query(UUID.class)
+                .single())
+        .isEqualTo(original);
+    assertThat(jdbc.sql("SELECT employee_id FROM attendance_check_ins").query(UUID.class).single())
+        .isEqualTo(original);
+    synchronizer.synchronize(UUID.fromString(ADMIN_ID), full);
+    assertThat(body(send(TODAY, ZAC_PENDING, null)).path("checkedAt").stringValue())
+        .isEqualTo("2026-12-31T14:59:59Z");
+  }
+
+  @Test
   void anInactiveRosterMatchDoesNotDisableAnUnknownExternalIdentity() throws Exception {
     jdbc.sql("UPDATE employees SET active = false, source_email_normalized = :email WHERE id = :id")
         .param("email", PENDING_EMAIL)
@@ -275,7 +346,7 @@ class PendingIdentityApiIT extends PostgresApiTestSupport {
             workers.submit(
                 () ->
                     synchronizer.synchronize(UUID.fromString(ADMIN_ID), snapshotSource.snapshot()));
-        awaitWaitingStatements(observer, "SELECT pg_advisory_xact_lock(271828, 182845)%", 1);
+        awaitWaitingStatements(observer, "SELECT pg_advisory_xact_lock(%182845)%", 1);
         var second = workers.submit(() -> send(BASE, ZAC_PENDING, qrBody(token)));
         blocker.commit();
 

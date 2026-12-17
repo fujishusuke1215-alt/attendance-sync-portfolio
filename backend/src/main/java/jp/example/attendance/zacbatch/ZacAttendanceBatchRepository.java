@@ -7,18 +7,16 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import jp.example.attendance.zacbatch.ZacAttendanceClient.SelectedAttendance;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
 class ZacAttendanceBatchRepository {
   private final JdbcClient jdbc;
-  private final JdbcTemplate template;
 
-  ZacAttendanceBatchRepository(JdbcClient jdbc, JdbcTemplate template) {
+  ZacAttendanceBatchRepository(JdbcClient jdbc) {
     this.jdbc = jdbc;
-    this.template = template;
   }
 
   void createRun(UUID runId, int waitingForMemberCode) {
@@ -34,8 +32,13 @@ class ZacAttendanceBatchRepository {
     return jdbc.sql(
             "SELECT count(*) FROM attendance_check_ins check_in "
                 + "LEFT JOIN employees employee ON employee.id = check_in.employee_id "
-                + "WHERE employee.id IS NULL OR employee.source_employee_code IS NULL "
-                + "OR btrim(employee.source_employee_code) = ''")
+                + "LEFT JOIN zac_attendance_sync_state state "
+                + "ON state.employee_id = check_in.employee_id "
+                + "AND state.attendance_date = check_in.attendance_date "
+                + "WHERE (employee.id IS NULL OR employee.source_employee_code IS NULL "
+                + "OR btrim(employee.source_employee_code) = '') "
+                + "AND (state.employee_id IS NULL OR state.state = 'pending' "
+                + "OR (state.state = 'retryable_failure' AND state.attempt_count < 5))")
         .query(Integer.class)
         .single();
   }
@@ -53,8 +56,8 @@ class ZacAttendanceBatchRepository {
                  AND state.attendance_date = check_in.attendance_date
                 WHERE employee.source_employee_code IS NOT NULL
                   AND btrim(employee.source_employee_code) <> ''
-                  AND (state.employee_id IS NULL OR state.state = 'pending'
-                    OR (state.state = 'retryable_failure' AND state.attempt_count < 5))
+                  AND (state.employee_id IS NULL OR
+                    (state.state IN ('pending', 'retryable_failure') AND state.attempt_count < 5))
                 ORDER BY check_in.attendance_date, check_in.employee_id
                 FOR UPDATE OF check_in, employee
                 """)
@@ -105,10 +108,6 @@ class ZacAttendanceBatchRepository {
         .param("run", runId)
         .update();
     return List.copyOf(eligible);
-  }
-
-  void lockOrganizationSnapshot() {
-    template.execute("SELECT pg_advisory_xact_lock(271828, 182845)");
   }
 
   void markAbandonedClaimsUnknown() {
@@ -281,54 +280,39 @@ class ZacAttendanceBatchRepository {
         .update();
   }
 
+  private static final String SELECT_RESULT =
+      """
+      SELECT id, status, waiting_for_member_code_count, claimed_count, submitted_count,
+             succeeded_count, already_recorded_count, retryable_failure_count,
+             retry_exhausted_count, outcome_unknown_count, not_submitted_count
+      FROM zac_attendance_sync_runs
+      """;
+
+  private static final RowMapper<ZacAttendanceBatchResult> RESULT_MAPPER =
+      (row, index) ->
+          new ZacAttendanceBatchResult(
+              row.getObject("id", UUID.class),
+              row.getString("status"),
+              row.getInt("waiting_for_member_code_count"),
+              row.getInt("claimed_count"),
+              row.getInt("submitted_count"),
+              row.getInt("succeeded_count"),
+              row.getInt("already_recorded_count"),
+              row.getInt("retryable_failure_count"),
+              row.getInt("retry_exhausted_count"),
+              row.getInt("outcome_unknown_count"),
+              row.getInt("not_submitted_count"));
+
   ZacAttendanceBatchResult result(UUID runId) {
-    return jdbc.sql(
-            "SELECT id, status, waiting_for_member_code_count, claimed_count, submitted_count, "
-                + "succeeded_count, already_recorded_count, retryable_failure_count, "
-                + "retry_exhausted_count, outcome_unknown_count, not_submitted_count "
-                + "FROM zac_attendance_sync_runs WHERE id = :run")
+    return jdbc.sql(SELECT_RESULT + "WHERE id = :run")
         .param("run", runId)
-        .query(
-            (row, index) ->
-                new ZacAttendanceBatchResult(
-                    row.getObject("id", UUID.class),
-                    row.getString("status"),
-                    row.getInt("waiting_for_member_code_count"),
-                    row.getInt("claimed_count"),
-                    row.getInt("submitted_count"),
-                    row.getInt("succeeded_count"),
-                    row.getInt("already_recorded_count"),
-                    row.getInt("retryable_failure_count"),
-                    row.getInt("retry_exhausted_count"),
-                    row.getInt("outcome_unknown_count"),
-                    row.getInt("not_submitted_count")))
+        .query(RESULT_MAPPER)
         .single();
   }
 
   Optional<ZacAttendanceBatchResult> latestResult() {
-    return jdbc.sql(
-            "SELECT id, status, waiting_for_member_code_count, claimed_count, submitted_count, "
-                + "succeeded_count, already_recorded_count, retryable_failure_count, "
-                + "retry_exhausted_count, outcome_unknown_count, not_submitted_count "
-                + "FROM zac_attendance_sync_runs ORDER BY started_at DESC, id DESC LIMIT 1")
-        .query(
-            (row, index) ->
-                new ZacAttendanceBatchResult(
-                    row.getObject("id", UUID.class),
-                    row.getString("status"),
-                    row.getInt("waiting_for_member_code_count"),
-                    row.getInt("claimed_count"),
-                    row.getInt("submitted_count"),
-                    row.getInt("succeeded_count"),
-                    row.getInt("already_recorded_count"),
-                    row.getInt("retryable_failure_count"),
-                    row.getInt("retry_exhausted_count"),
-                    row.getInt("outcome_unknown_count"),
-                    row.getInt("not_submitted_count")))
+    return jdbc.sql(SELECT_RESULT + "ORDER BY started_at DESC, id DESC LIMIT 1")
+        .query(RESULT_MAPPER)
         .optional();
-  }
-
-  void finishEmptyRun(UUID runId) {
-    finishRun(runId);
   }
 }

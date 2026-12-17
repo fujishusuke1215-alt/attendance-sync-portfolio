@@ -94,6 +94,41 @@ class EventAttendanceViewIT extends PostgresApiTestSupport {
   }
 
   @Test
+  void organizerViewAndBothExportsUseCurrentDepartmentsForPastAttendance() throws Exception {
+    var id = createOccurrence();
+    clock.set("2026-12-07T04:00:00Z");
+    addAttendance(id, A_ID, DAY_ONE);
+    addAttendance(id, B_ID, DAY_ONE);
+
+    jdbc.sql(
+            """
+        UPDATE employee_department_memberships SET active = false, deactivated_at = now()
+        WHERE employee_id = :employee AND department_id = 'support'
+        """)
+        .param("employee", UUID.fromString(A_ID))
+        .update();
+    jdbc.sql(
+            """
+        INSERT INTO employee_department_memberships (employee_id, department_id)
+        VALUES (:employee, 'sales_west')
+        """)
+        .param("employee", UUID.fromString(A_ID))
+        .update();
+    jdbc.sql("UPDATE departments SET active = false WHERE id = 'platform_development'").update();
+
+    var attendees = ok(occurrence(id, DAY_ONE), ORGANIZER).path("event").path("attendees");
+    assertThat(departments(attendees, "社員A")).containsExactly("西日本営業課");
+    assertThat(departments(attendees, "社員B")).isEmpty();
+    String series = ok(CATALOG, ORGANIZER).path("series").get(0).path("id").stringValue();
+    for (String path : List.of(export(id, DAY_ONE), CATALOG + "/" + series + "/export")) {
+      var csv = send(path, ORGANIZER, null);
+      assertThat(csv.statusCode()).isEqualTo(200);
+      assertThat(csv.body())
+          .contains("出席,社員A,西日本営業課,2026-12-06 09:30:00", "出席,社員B,,2026-12-06 09:30:00");
+    }
+  }
+
+  @Test
   void rejectsUnauthorizedRolesAndInactiveOrganizersForBothOrganizerEndpoints() throws Exception {
     var id = createOccurrence();
     clock.set("2026-12-06T01:00:00Z");

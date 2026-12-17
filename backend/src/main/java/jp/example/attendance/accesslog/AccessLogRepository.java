@@ -6,6 +6,7 @@ import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import jp.example.attendance.accesslog.AccessLogModels.CoveredPeriod;
 import jp.example.attendance.accesslog.AccessLogModels.ImportSummary;
@@ -17,7 +18,7 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 class AccessLogRepository {
-  private static final long IMPORT_LOCK_KEY = 0x4143434553534cL;
+  private static final int IMPORT_LOCK_KEY = 0x41434345;
   private final JdbcClient jdbc;
   private final JdbcTemplate template;
 
@@ -33,9 +34,19 @@ class AccessLogRepository {
         .single();
   }
 
+  Set<UUID> existingCardOwners() {
+    // Older workspaces lack some demo employees. Keep historical entries for inactive owners.
+    return Set.copyOf(
+        jdbc.sql("SELECT id FROM employees WHERE id IN (:ids)")
+            .param("ids", DemoAccessCardResolver.candidateEmployeeIds())
+            .query(UUID.class)
+            .list());
+  }
+
   @SuppressWarnings("deprecation")
   ImportSummary replacePeriod(UUID actorId, AccessLogCsvParser.Parsed parsed) {
-    jdbc.sql("SELECT pg_advisory_xact_lock(:lockKey)")
+    jdbc.sql(
+            "SELECT pg_advisory_xact_lock(current_schema()::text::regnamespace::oid::int, :lockKey)")
         .param("lockKey", IMPORT_LOCK_KEY)
         .query((row, index) -> 1)
         .single();

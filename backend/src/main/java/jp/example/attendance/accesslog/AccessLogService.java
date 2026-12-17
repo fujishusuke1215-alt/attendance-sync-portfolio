@@ -11,8 +11,11 @@ import jp.example.attendance.web.ApiProblems;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.ErrorResponseException;
 
 @Service
@@ -22,32 +25,38 @@ class AccessLogService {
   private final AccessLogCsvParser parser;
   private final AccessLogRepository repository;
   private final AdministratorAccess administrators;
+  private final TransactionTemplate imports;
 
   AccessLogService(
       AccessLogCsvParser parser,
       AccessLogRepository repository,
-      AdministratorAccess administrators) {
+      AdministratorAccess administrators,
+      PlatformTransactionManager transactionManager) {
     this.parser = parser;
     this.repository = repository;
     this.administrators = administrators;
+    this.imports = new TransactionTemplate(transactionManager);
+    this.imports.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
 
-  @Transactional(isolation = Isolation.READ_COMMITTED)
   public ImportSummary upload(UUID actorId, byte[] content) {
     requireImportPermission(actorId);
     AccessLogCsvParser.Parsed parsed;
     try {
-      parsed = parser.parse(content);
+      parsed = parser.parse(content, repository.existingCardOwners());
     } catch (AccessLogCsvParser.InvalidCsv ignored) {
       throw problem(
           HttpStatusCode.valueOf(422),
           "invalid_access_log_csv",
           "Select a UTF-8 or Shift_JIS CSV with the expected headings and a valid period.");
     }
-    // Serialize with revocation and recheck after waiting before changing import state.
-    administrators.lockAssignmentsForRead();
-    if (!administrators.allows(actorId)) throw denied();
-    return repository.replacePeriod(actorId, parsed);
+    // Parsing can take time. Only hold a connection while reauthorizing and replacing the period.
+    return imports.execute(
+        transaction -> {
+          administrators.lockAssignmentsForRead();
+          requireImportPermission(actorId);
+          return repository.replacePeriod(actorId, parsed);
+        });
   }
 
   public void requireImportPermission(UUID actorId) {

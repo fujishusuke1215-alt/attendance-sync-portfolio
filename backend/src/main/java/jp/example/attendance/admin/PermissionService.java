@@ -15,11 +15,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 class PermissionService {
-  private static final Pattern DEPARTMENT_ID = Pattern.compile("[a-z0-9][a-z0-9-]{0,63}");
+  private static final Pattern DEPARTMENT_ID = Pattern.compile("[a-z0-9][a-z0-9_-]{0,63}");
   private final PermissionRepository repository;
-
   private final PermissionAuditRepository auditLog;
-
   private final AdministratorAccess administrators;
 
   PermissionService(
@@ -46,21 +44,31 @@ class PermissionService {
     boolean authorized = administrators.allows(actor);
     Action action = actionFor(permission, grant);
     UUID target = parseEmployee(employeeId);
-    boolean validDepartment = departmentId == null || DEPARTMENT_ID.matcher(departmentId).matches();
-    var active = target == null ? Optional.<Boolean>empty() : repository.employeeActive(target);
-    boolean knownDepartment =
-        validDepartment && (departmentId == null || repository.isDepartment(departmentId));
+    boolean validDepartment =
+        permission == Permission.DEPARTMENT_VIEW
+            ? departmentId != null && DEPARTMENT_ID.matcher(departmentId).matches()
+            : departmentId == null;
+    var employeeActive = Optional.ofNullable(target).flatMap(repository::employeeActive);
+    var departmentActive =
+        validDepartment && departmentId != null
+            ? repository.departmentActive(departmentId)
+            : Optional.<Boolean>empty();
     if (!authorized) {
       auditLog.append(
           actor,
           action,
           Outcome.DENIED,
-          active.isPresent() ? target : null,
-          knownDepartment ? departmentId : null);
+          employeeActive.isPresent() ? target : null,
+          departmentActive.isPresent() ? departmentId : null);
       return Change.DENIED;
     }
     if (target == null || !validDepartment) return Change.INVALID_TARGET;
-    if (!active.orElse(false) || !knownDepartment) return Change.TARGET_NOT_FOUND;
+    if (!employeeActive.orElse(false)) return Change.TARGET_NOT_FOUND;
+    if (departmentId != null) {
+      if (departmentActive.isEmpty()) return Change.TARGET_NOT_FOUND;
+      // An inactive department may still have manual grants that need to be revoked.
+      if (grant && !departmentActive.get()) return Change.TARGET_NOT_FOUND;
+    }
 
     if (action == Action.ADMINISTRATOR_REVOKE && !repository.hasOtherAdministrator(target)) {
       auditLog.append(actor, action, Outcome.BLOCKED, target, null);

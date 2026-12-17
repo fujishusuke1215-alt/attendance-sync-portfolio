@@ -5,8 +5,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import jp.example.attendance.accesslog.AccessLogParsingProbe;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 
+@Import(AccessLogParsingProbe.class)
 class AccessLogApiIT extends PostgresApiTestSupport {
   private static final String IMPORTS = "/api/v1/admin/access-log-imports";
   private static final String RECONCILIATION = "/api/v1/access-log-reconciliation";
@@ -73,6 +80,102 @@ class AccessLogApiIT extends PostgresApiTestSupport {
     assertThat(body(scoped).path("rows").size()).isEqualTo(1);
     assertThat(body(scoped).toString()).contains("社員D");
     assertThat(body(scoped).toString()).doesNotContain("社員A", "社員B", "社員C", "法人営業部長");
+  }
+
+  @Test
+  void parsesCsvWithoutHoldingADatabaseConnection(@Autowired AccessLogParsingProbe probe)
+      throws Exception {
+    assertThat(sendCsv(IMPORTS, ADMIN, primaryCsv()).statusCode()).isEqualTo(200);
+    assertThat(probe.connectionHeld()).isEqualTo(false);
+  }
+
+  @Test
+  void rechecksAdministratorAfterWaitingToReplaceThePeriod() throws Exception {
+    var original = sendCsv(IMPORTS, ADMIN, primaryCsv());
+    assertThat(original.statusCode()).isEqualTo(200);
+    try (var change = openDirectConnection();
+        var observer = openDirectConnection();
+        var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+      change.setAutoCommit(false);
+      try (var statement =
+          change.prepareStatement("DELETE FROM employee_administrators WHERE employee_id = ?")) {
+        statement.setObject(1, UUID.fromString(ADMIN_ID));
+        assertThat(statement.executeUpdate()).isEqualTo(1);
+        var replacement = pool.submit(() -> sendCsv(IMPORTS, ADMIN, replacementCsv()));
+        awaitWaitingStatements(observer, "LOCK TABLE employee_administrators IN SHARE MODE%", 1);
+        change.commit();
+        assertProblem(replacement.get(8, TimeUnit.SECONDS), 403, "access_denied");
+      } finally {
+        change.rollback();
+      }
+    }
+    var history = body(send(IMPORTS, SCOPED_ADMIN, null));
+    assertThat(history.size()).isEqualTo(1);
+    assertThat(history.get(0)).isEqualTo(body(original));
+    assertEmployeeEntryTime("2099-06-17T15:05:00Z");
+  }
+
+  @Test
+  void serializesConcurrentReplacementsInTheSameWorkspace() throws Exception {
+    try (var blocker = openDirectConnection();
+        var observer = openDirectConnection();
+        var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+      blocker.setAutoCommit(false);
+      try (var statement = blocker.createStatement()) {
+        statement.execute("LOCK TABLE access_log_entries IN SHARE MODE");
+        var first = pool.submit(() -> sendCsv(IMPORTS, ADMIN, primaryCsv()));
+        awaitWaitingStatements(observer, "INSERT INTO access_log_entries%", 1);
+        var second = pool.submit(() -> sendCsv(IMPORTS, ADMIN, replacementCsv()));
+        awaitWaitingStatements(observer, "SELECT pg_advisory_xact_lock(%", 1);
+        blocker.commit();
+        assertThat(first.get(8, TimeUnit.SECONDS).statusCode()).isEqualTo(200);
+        assertThat(second.get(8, TimeUnit.SECONDS).statusCode()).isEqualTo(200);
+      } finally {
+        blocker.rollback();
+      }
+    }
+    assertThat(
+            jdbc.sql(
+                    "SELECT count(*) FROM access_log_imports latest "
+                        + "JOIN access_log_imports prior ON prior.id = latest.supersedes_import_id "
+                        + "WHERE latest.status = 'active' AND prior.status = 'superseded'")
+                .query(Long.class)
+                .single())
+        .isEqualTo(1);
+    assertEmployeeEntryTime("2099-06-18T03:00:00Z");
+  }
+
+  @Test
+  void countsBrowserOnlyCardsOncePerIdentifierWhenAbsentFromTheLocalRoster() throws Exception {
+    String csv =
+        PERIOD
+            + "\r\n通行日時,通行内容,個人番号\r\n"
+            + "2099/06/18 09:00,入室,DEMO-CARD-A-1\r\n"
+            + "2099/06/18 09:05,入室,DEMO-CARD-QUALITY-1\r\n"
+            + "2099/06/19 09:06,入室,DEMO-CARD-QUALITY-1\r\n"
+            + "2099/06/19 09:07,入室,DEMO-CARD-QUALITY-2\r\n";
+    var result = sendCsv(IMPORTS, ADMIN, csv.getBytes(StandardCharsets.UTF_8));
+
+    assertThat(result.statusCode()).isEqualTo(200);
+    assertThat(body(result).path("importedEntryCount").intValue()).isEqualTo(1);
+    assertThat(body(result).path("unresolvedCardCount").intValue()).isEqualTo(2);
+    assertThat(result.body()).doesNotContain("DEMO-CARD");
+    assertEmployeeEntryTime("2099-06-18T00:00:00Z");
+  }
+
+  @Test
+  void rejectsInvalidPeriodTimeWithoutReplacingAnActiveImport() throws Exception {
+    var initial = sendCsv(IMPORTS, ADMIN, primaryCsv());
+    assertThat(initial.statusCode()).isEqualTo(200);
+    String invalid = new String(replacementCsv(), StandardCharsets.UTF_8).replace("23:59", "23:60");
+
+    var result = sendCsv(IMPORTS, ADMIN, invalid.getBytes(StandardCharsets.UTF_8));
+
+    assertProblem(result, 422, "invalid_access_log_csv");
+    var history = body(send(IMPORTS, ADMIN, null));
+    assertThat(history.size()).isEqualTo(1);
+    assertThat(history.get(0)).isEqualTo(body(initial));
+    assertEmployeeEntryTime("2099-06-17T15:05:00Z");
   }
 
   @Test

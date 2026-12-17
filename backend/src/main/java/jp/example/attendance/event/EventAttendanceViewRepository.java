@@ -32,8 +32,8 @@ public class EventAttendanceViewRepository {
       ARRAY(
           SELECT DISTINCT d.display_name
           FROM employee_department_memberships m
-          JOIN departments d ON d.id = m.department_id
-          WHERE m.employee_id = e.id
+          JOIN departments d ON d.id = m.department_id AND d.active
+          WHERE m.employee_id = e.id AND m.active
           ORDER BY d.display_name
       ) AS departments
       """;
@@ -92,6 +92,19 @@ public class EventAttendanceViewRepository {
         .param("viewer", viewer)
         .query(Boolean.class)
         .single();
+  }
+
+  Map<UUID, Integer> attendeeCounts(LocalDate date) {
+    Map<UUID, Integer> counts = new HashMap<>();
+    jdbc.sql(
+            "SELECT occurrence_id, count(*) AS total FROM event_attendances "
+                + "WHERE attendance_date = :date GROUP BY occurrence_id")
+        .param("date", date)
+        .query(
+            row -> {
+              counts.put(row.getObject("occurrence_id", UUID.class), row.getInt("total"));
+            });
+    return counts;
   }
 
   List<Attendee> forOccurrence(UUID occurrence, LocalDate date) {

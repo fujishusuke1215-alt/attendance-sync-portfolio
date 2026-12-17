@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 @Controller
 @Profile("public-demo")
 class DemoPageController {
-  @GetMapping({"/qr-check-in", "/qr-event"})
+  @GetMapping({"/qr-check-in", "/qr-event", "/demo/start"})
   String qrPage() {
     return "forward:/index.html";
   }

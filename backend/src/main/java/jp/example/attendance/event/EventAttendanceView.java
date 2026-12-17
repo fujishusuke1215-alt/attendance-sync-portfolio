@@ -13,7 +13,8 @@ public record EventAttendanceView(
 
   record Series(UUID id, String name, List<CatalogOccurrence> occurrences) {}
 
-  record CatalogOccurrence(UUID id, String name, LocalDate startDate, LocalDate endDate) {}
+  record CatalogOccurrence(
+      UUID id, String name, LocalDate startDate, LocalDate endDate, int todayAttendeeCount) {}
 
   record Daily(LocalDate date, EventAttendanceView event) {}
 

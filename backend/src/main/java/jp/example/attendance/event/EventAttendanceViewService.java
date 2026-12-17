@@ -23,6 +23,7 @@ class EventAttendanceViewService {
 
   public EventAttendanceView.Catalog catalog(UUID actor, LocalDate today) {
     requireOrganizer(actor);
+    var counts = attendance.attendeeCounts(today);
     var series = new LinkedHashMap<UUID, EventAttendanceView.Series>();
     for (var row : events.list()) {
       var group =
@@ -38,7 +39,8 @@ class EventAttendanceViewService {
                     occurrence.id(),
                     occurrence.name(),
                     occurrence.startDate(),
-                    occurrence.endDate()));
+                    occurrence.endDate(),
+                    counts.getOrDefault(occurrence.id(), 0)));
       }
     }
     return new EventAttendanceView.Catalog(

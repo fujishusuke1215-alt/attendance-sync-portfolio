@@ -41,13 +41,19 @@ class SecurityConfiguration {
                         "/index.html",
                         "/assets/**",
                         "/qr-check-in",
-                        "/qr-event")
+                        "/qr-event",
+                        "/demo-start.png",
+                        "/demo/start")
                     .permitAll()
                     .requestMatchers(HttpMethod.GET, "/demo/session")
                     .permitAll()
                     .requestMatchers(HttpMethod.POST, "/demo/session")
                     .permitAll()
+                    .requestMatchers(HttpMethod.POST, "/demo/experience/office-check-in")
+                    .permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/v1/admin/demo/attendance-batch")
+                    .authenticated()
+                    .requestMatchers(HttpMethod.GET, "/api/v1/admin/demo/access-log-csv")
                     .authenticated()
                     .requestMatchers(HttpMethod.POST, "/api/v1/admin/demo/attendance-batch")
                     .authenticated()
@@ -142,7 +148,7 @@ class SecurityConfiguration {
                                 "access_denied",
                                 "The authenticated user cannot access this resource.")))
         .addFilterBefore(
-            new BearerAuthenticationFilter(identities), AnonymousAuthenticationFilter.class)
+            new BearerAuthenticationFilter(identities, json), AnonymousAuthenticationFilter.class)
         .build();
   }
 }

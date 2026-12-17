@@ -1,5 +1,7 @@
 package jp.example.attendance;
 
+import static jp.example.attendance.DisposablePostgres.databasePassword;
+import static jp.example.attendance.DisposablePostgres.databaseUrl;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
@@ -263,6 +265,10 @@ class DatabaseMigrationIT extends PostgresApiTestSupport {
             .profiles("dev")
             .web(WebApplicationType.SERVLET)
             .run(
+                "--spring.config.location=classpath:/",
+                "--spring.datasource.hikari.jdbc-url="
+                    + databaseUrl()
+                    + "?currentSchema=upgrade_probe",
                 "--spring.datasource.url=" + databaseUrl() + "?currentSchema=upgrade_probe",
                 "--spring.datasource.username=attendance_it",
                 "--spring.datasource.password=" + databasePassword(),

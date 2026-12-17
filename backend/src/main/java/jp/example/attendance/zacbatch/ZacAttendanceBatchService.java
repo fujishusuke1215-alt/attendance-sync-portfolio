@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import jp.example.attendance.identity.OrganizationSnapshotLock;
 import jp.example.attendance.zacbatch.ZacAttendanceClient.MockResponse;
 import jp.example.attendance.zacbatch.ZacAttendanceClient.SelectedAttendance;
 import org.springframework.context.annotation.Profile;
@@ -13,21 +14,24 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** One-shot, non-HTTP batch entry point for the explicit local mock profile. */
+/** One run against the mock receiver, shared by the CLI and the browser demo. */
 @Service
 @Profile("(dev & zac-mock) | public-demo")
 public class ZacAttendanceBatchService {
   private final ZacAttendanceBatchRepository repository;
+  private final OrganizationSnapshotLock snapshotLock;
   private final ZacAttendanceBatchLock batchLock;
   private final ZacAttendanceClient client;
   private final TransactionTemplate transactions;
 
   ZacAttendanceBatchService(
       ZacAttendanceBatchRepository repository,
+      OrganizationSnapshotLock snapshotLock,
       ZacAttendanceBatchLock batchLock,
       ZacAttendanceClient client,
       PlatformTransactionManager transactionManager) {
     this.repository = repository;
+    this.snapshotLock = snapshotLock;
     this.batchLock = batchLock;
     this.client = client;
     this.transactions = new TransactionTemplate(transactionManager);
@@ -40,29 +44,34 @@ public class ZacAttendanceBatchService {
     }
 
     var batchLease = lease.orElseThrow();
-    try {
-      UUID runId = UUID.randomUUID();
-      List<SelectedAttendance> selected =
-          Objects.requireNonNull(transactions.execute(transaction -> claimRows(runId)));
-      if (!selected.isEmpty()) {
-        transactions.executeWithoutResult(transaction -> submitClaim(runId, selected));
-      }
-      return repository.result(runId);
-    } finally {
-      batchLease.close();
+    try (batchLease) {
+      return batchLease.onConnection(this::runLocked);
     }
   }
 
+  private ZacAttendanceBatchResult runLocked() {
+    UUID runId = UUID.randomUUID();
+    List<SelectedAttendance> selected =
+        Objects.requireNonNull(transactions.execute(transaction -> claimRows(runId)));
+    if (!selected.isEmpty()) {
+      // Commit the claim before contacting the receiver so an interrupted run cannot resend it.
+      transactions.executeWithoutResult(transaction -> submitClaim(runId, selected));
+    }
+    return repository.result(runId);
+  }
+
   private List<SelectedAttendance> claimRows(UUID runId) {
-    repository.lockOrganizationSnapshot();
+    snapshotLock.acquire();
     repository.markAbandonedClaimsUnknown();
     repository.createRun(runId, repository.countWaitingForMemberCode());
     var selected = List.copyOf(repository.claimEligible(runId));
-    if (selected.isEmpty()) repository.finishEmptyRun(runId);
+    if (selected.isEmpty()) repository.finishRun(runId);
     return selected;
   }
 
   private void submitClaim(UUID runId, List<SelectedAttendance> selected) {
+    // The claim transaction released this lock. Match roster sync's order before locking rows.
+    snapshotLock.acquire();
     var currentByKey = new HashMap<AttendanceKey, SelectedAttendance>();
     for (SelectedAttendance current : repository.lockClaimedRows(runId)) {
       currentByKey.put(new AttendanceKey(current.employeeId(), current.attendanceDate()), current);
