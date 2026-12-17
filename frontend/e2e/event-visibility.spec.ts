@@ -1,12 +1,12 @@
 import type { Page } from "@playwright/test";
 import { tokyoDate } from "../src/calendar";
 import {
+  chooseDemoAccount,
   expect,
   limitedAccess,
   limitedOrigin,
   normalLink,
   origin,
-  select,
   test,
 } from "./support";
 
@@ -29,7 +29,8 @@ async function poster(page: Page, occurrence: string) {
   const { current } = (await response.json()) as {
     current: { url: string; revision: string };
   };
-  return current;
+  const url = new URL(current.url);
+  return { ...current, phoneUrl: limitedOrigin + url.pathname + url.hash };
 }
 
 test("an administrator hides and restores the second occurrence and issues a replacement QR", async ({
@@ -88,9 +89,11 @@ test("an administrator hides and restores the second occurrence and issues a rep
   const organizer = await browser.newContext();
   try {
     const employee = await phone.newPage();
-    await employee.goto(normalLink);
-    await select(employee, "A").click();
-    await employee.goto(firstQr.url);
+    await employee.goto(
+      limitedOrigin + "/#" + new URLSearchParams({ access: limitedAccess }),
+    );
+    await chooseDemoAccount(employee, "社員A");
+    await employee.goto(firstQr.phoneUrl);
     const receipt = employee.getByRole("region", { name: "イベント出席受付" });
     await expect(receipt).toContainText("イベントの出席を記録しました");
     const time = (await receipt.locator("time").getAttribute("datetime"))!;
@@ -104,14 +107,14 @@ test("an administrator hides and restores the second occurrence and issues a rep
     await confirmation.getByRole("button", { name: "非表示を確定" }).click();
     await expect(second).toHaveCount(0);
     await expect(after).toContainText("第3回");
-    await employee.goto(firstQr.url);
+    await employee.goto(firstQr.phoneUrl);
     await expect(receipt.getByRole("alert")).toContainText(
       "新しい掲示QRを読み取り直してください。",
     );
 
     const viewer = await organizer.newPage();
     await viewer.goto(normalLink);
-    await button(viewer, "イベント担当者").click();
+    await chooseDemoAccount(viewer, "イベント担当者");
     const read = "/api/v1/event-attendance/";
     const viewerHeaders = { "X-Demo-Employee": "organizer" };
     const catalog = await viewer.request.get(read + "series", {
@@ -148,7 +151,7 @@ test("an administrator hides and restores the second occurrence and issues a rep
     await expect(second).toContainText("第2回");
     await expect(second).toContainText("開催期間中");
     await expect(after).toContainText("第3回");
-    await employee.goto(firstQr.url);
+    await employee.goto(firstQr.phoneUrl);
     await expect(receipt.getByRole("alert")).toContainText("このQRは無効です");
 
     await second.getByRole("button", { name: "QRを表示・管理" }).click();
@@ -163,7 +166,7 @@ test("an administrator hides and restores the second occurrence and issues a rep
     ).toBeVisible();
     const replacement = await poster(page, id);
     expect(replacement.url).not.toBe(firstQr.url);
-    await employee.goto(replacement.url);
+    await employee.goto(replacement.phoneUrl);
     await expect(receipt).toContainText("今日は出席受付済みです");
     await expect(receipt.locator("time")).toHaveAttribute("datetime", time);
   } finally {

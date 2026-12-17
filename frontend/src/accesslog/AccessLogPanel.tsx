@@ -1,25 +1,15 @@
 import {
-  useCallback,
   useDeferredValue,
-  useEffect,
   useMemo,
   useRef,
   useState,
   type FormEvent,
 } from "react";
-import { errorCode } from "../api";
-import { dateLabel, timeLabel, tokyoDate } from "../calendar";
+import { dateLabel, timeLabel } from "../calendar";
 import { Failure } from "../Failure";
 import type { Employee } from "../identity/demoAccounts";
-import {
-  accessLogMaxUploadBytes,
-  listAccessLogImports,
-  reconcileAccessLogs,
-  uploadAccessLog,
-  type AccessLogImport,
-  type AccessLogReconciliation,
-  type ReconciliationStatus,
-} from "./accessLogApi";
+import type { ReconciliationStatus } from "./accessLogApi";
+import { useAccessLogs } from "./useAccessLogs";
 
 const statusLabels: Record<ReconciliationStatus, string> = {
   check_in_without_entry: "打刻あり・入館記録なし",
@@ -35,24 +25,6 @@ const statusOrder: ReconciliationStatus[] = [
 ];
 type Filter = "mismatch" | "all" | ReconciliationStatus;
 
-function recentRange(today: string) {
-  const end = Date.parse(`${today}T00:00:00Z`);
-  return {
-    from: new Date(end - 13 * 86_400_000).toISOString().slice(0, 10),
-    to: today,
-  };
-}
-
-function rangeError(from: string, to: string) {
-  if (!from || !to) return "開始日と終了日を入力してください。";
-  if (from > to) return "開始日は終了日以前にしてください。";
-  const days =
-    (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) /
-      86_400_000 +
-    1;
-  return days > 62 ? "照合できる期間は最大62日です。" : null;
-}
-
 function formatTimestamp(value: string | null) {
   return value ? timeLabel(value) : "―";
 }
@@ -65,128 +37,49 @@ function formatImportedAt(value: string) {
   }).format(new Date(value));
 }
 
-function latestActiveImport(imports: readonly AccessLogImport[]) {
-  return [...imports]
-    .filter((item) => item.status === "active")
-    .sort((a, b) => b.periodEnd.localeCompare(a.periodEnd))[0];
-}
-
 export function AccessLogPanel({
   employee,
   canView,
   canImport,
   resetAccount,
+  onAccessDenied,
   publicDemo = false,
 }: {
   employee: Employee;
   canView: boolean;
   canImport: boolean;
   resetAccount: () => void;
+  onAccessDenied: () => void;
   publicDemo?: boolean;
 }) {
-  const initial = recentRange(tokyoDate());
-  const [from, setFrom] = useState(initial.from);
-  const [to, setTo] = useState(initial.to);
-  const [imports, setImports] = useState<AccessLogImport[]>([]);
-  const [result, setResult] = useState<AccessLogReconciliation | null>(null);
+  const {
+    range,
+    editRange,
+    submitRange,
+    comparison,
+    history,
+    refreshHistory,
+    upload,
+    importCsv,
+    clearUpload,
+    download,
+    downloadFictionalCsv,
+  } = useAccessLogs(employee, canView, canImport, onAccessDenied);
+  const result = comparison?.kind === "success" ? comparison.value : null;
+  const isReconciling = comparison?.kind === "loading";
+  const isUploading = upload?.kind === "loading";
   const [file, setFile] = useState<File | null>(null);
   const [filter, setFilter] = useState<Filter>("mismatch");
   const [nameQuery, setNameQuery] = useState("");
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [reconcileError, setReconcileError] = useState<string | null>(null);
-  const [historyError, setHistoryError] = useState<string | null>(null);
-  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
-  const [isUploading, setIsUploading] = useState(false);
-  const [isReconciling, setIsReconciling] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
-
-  const reconcile = useCallback(
-    async (rangeFrom: string, rangeTo: string) => {
-      const invalid = rangeError(rangeFrom, rangeTo);
-      if (invalid) {
-        setReconcileError(invalid);
-        return;
-      }
-      setIsReconciling(true);
-      setReconcileError(null);
-      try {
-        setResult(await reconcileAccessLogs(employee, rangeFrom, rangeTo));
-      } catch (error) {
-        setReconcileError(errorCode(error));
-      } finally {
-        setIsReconciling(false);
-      }
-    },
-    [employee],
-  );
-
-  const refreshHistory = useCallback(async () => {
-    setIsLoadingHistory(true);
-    setHistoryError(null);
-    try {
-      const items = await listAccessLogImports(employee);
-      setImports(items);
-      return items;
-    } catch (error) {
-      setHistoryError(errorCode(error));
-      return [];
-    } finally {
-      setIsLoadingHistory(false);
-    }
-  }, [employee]);
-
-  useEffect(() => {
-    if (!canImport) return;
-    let active = true;
-    void (async () => {
-      const items = await refreshHistory();
-      if (!active || !canView) return;
-      const latest = latestActiveImport(items);
-      const selected = latest
-        ? { from: latest.periodStart, to: latest.periodEnd }
-        : recentRange(tokyoDate());
-      setFrom(selected.from);
-      setTo(selected.to);
-      await reconcile(selected.from, selected.to);
-    })();
-    return () => {
-      active = false;
-    };
-  }, [canImport, canView, employee, reconcile, refreshHistory]);
-
-  useEffect(() => {
-    if (!canImport && canView) {
-      const selected = recentRange(tokyoDate());
-      setFrom(selected.from);
-      setTo(selected.to);
-      void reconcile(selected.from, selected.to);
-    }
-  }, [canImport, canView, employee, reconcile]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!file) return;
-    if (file.size > accessLogMaxUploadBytes) {
-      setUploadError("access_log_too_large");
-      return;
-    }
-    setIsUploading(true);
-    setUploadError(null);
-    try {
-      const imported = await uploadAccessLog(employee, file);
+    const clearSelection = await importCsv(file);
+    if (clearSelection) {
       setFile(null);
       if (fileInput.current) fileInput.current.value = "";
-      const updatedHistory = await refreshHistory();
-      setImports((current) =>
-        updatedHistory.length > 0 ? updatedHistory : [imported, ...current],
-      );
-      setFrom(imported.periodStart);
-      setTo(imported.periodEnd);
-      if (canView) await reconcile(imported.periodStart, imported.periodEnd);
-    } catch (error) {
-      setUploadError(errorCode(error));
-    } finally {
-      setIsUploading(false);
     }
   }
 
@@ -243,11 +136,13 @@ export function AccessLogPanel({
               <button
                 className="button button-secondary"
                 type="button"
+                disabled={download?.kind === "loading"}
                 onClick={downloadFictionalCsv}
               >
                 架空の入館CSVをダウンロード
               </button>
             )}
+            {download?.kind === "error" && <Failure code={download.code} />}
             <label>
               CSVファイル
               <input
@@ -255,7 +150,11 @@ export function AccessLogPanel({
                 type="file"
                 accept=".csv,text/csv"
                 aria-label="入館履歴CSV"
-                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                disabled={isUploading}
+                onChange={(event) => {
+                  clearUpload();
+                  setFile(event.target.files?.[0] ?? null);
+                }}
               />
             </label>
             <button
@@ -270,7 +169,13 @@ export function AccessLogPanel({
                 選択中: {file.name}（{Math.ceil(file.size / 1024)} KiB）
               </p>
             )}
-            {uploadError && <Failure code={uploadError} />}
+            {upload?.kind === "error" && <Failure code={upload.code} />}
+            {upload?.kind === "success" && (
+              <p role="status">
+                {upload.value.periodStart} ～ {upload.value.periodEnd}{" "}
+                のCSVを取り込みました。
+              </p>
+            )}
           </form>
 
           <section
@@ -278,22 +183,32 @@ export function AccessLogPanel({
             aria-labelledby="access-log-history-title"
           >
             <h2 id="access-log-history-title">取込履歴</h2>
-            {historyError && (
+            {upload?.kind === "error" &&
+              upload.code === "import_unconfirmed" &&
+              history.kind === "success" && (
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={refreshHistory}
+                >
+                  取込履歴を更新
+                </button>
+              )}
+            {history.kind === "error" ? (
               <Failure
-                code={historyError}
-                retry={() => void refreshHistory()}
+                code={history.code}
+                retry={refreshHistory}
                 resetAccount={resetAccount}
               />
-            )}
-            {isLoadingHistory ? (
+            ) : history.kind === "loading" ? (
               <p role="status">取込履歴を読み込んでいます。</p>
-            ) : imports.length ? (
+            ) : history.value.length ? (
               <div
                 className="access-log-history-list"
                 role="list"
                 aria-label="入館CSVの取込履歴"
               >
-                {imports.map((item) => (
+                {history.value.map((item) => (
                   <article
                     className="access-log-history-item"
                     role="listitem"
@@ -343,7 +258,7 @@ export function AccessLogPanel({
             className="team-date-controls"
             onSubmit={(event) => {
               event.preventDefault();
-              void reconcile(from, to);
+              submitRange();
             }}
           >
             <label>
@@ -351,8 +266,11 @@ export function AccessLogPanel({
               <input
                 aria-label="照合開始日"
                 type="date"
-                value={from}
-                onChange={(event) => setFrom(event.target.value)}
+                disabled={isUploading}
+                value={range.from}
+                onChange={(event) =>
+                  editRange({ ...range, from: event.target.value })
+                }
               />
             </label>
             <label>
@@ -360,22 +278,30 @@ export function AccessLogPanel({
               <input
                 aria-label="照合終了日"
                 type="date"
-                value={to}
-                onChange={(event) => setTo(event.target.value)}
+                disabled={isUploading}
+                value={range.to}
+                onChange={(event) =>
+                  editRange({ ...range, to: event.target.value })
+                }
               />
             </label>
             <button
               className="button button-secondary"
               type="submit"
-              disabled={isReconciling}
+              disabled={isReconciling || isUploading}
             >
               {isReconciling ? "照合中…" : "照合する"}
             </button>
           </form>
-          {reconcileError && (
+          {comparison?.kind === "invalid" && (
+            <p className="notice notice-error" role="alert">
+              {comparison.message}
+            </p>
+          )}
+          {comparison?.kind === "error" && (
             <Failure
-              code={reconcileError}
-              retry={() => void reconcile(from, to)}
+              code={comparison.code}
+              retry={isUploading ? undefined : submitRange}
               resetAccount={resetAccount}
             />
           )}
@@ -469,30 +395,4 @@ export function AccessLogPanel({
       )}
     </section>
   );
-}
-
-function downloadFictionalCsv() {
-  const today = tokyoDate();
-  const [year, month, day] = today.split("-").map(Number);
-  const periodStart = day <= 10 ? 1 : day <= 20 ? 11 : 21;
-  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const periodEnd = day <= 10 ? 10 : day <= 20 ? 20 : lastDay;
-  const dateText = (value: number) => `${year}/${month}/${value}`;
-  const lines = [
-    `通行日時：${dateText(periodStart)} 0:00～${dateText(periodEnd)} 23:59`,
-    "通行日時,通行内容,個人番号",
-    `${dateText(day)} 08:55,入室,DEMO-CARD-A-1`,
-    `${dateText(day)} 08:52,入室,DEMO-CARD-A-2`,
-    `${dateText(day)} 09:00,入室,DEMO-CARD-B-1`,
-    `${dateText(day)} 09:10,退室,DEMO-CARD-A-1`,
-  ];
-  const blob = new Blob(["\uFEFF" + lines.join("\r\n") + "\r\n"], {
-    type: "text/csv;charset=utf-8",
-  });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `fictional-access-${today.replaceAll("-", "")}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
 }

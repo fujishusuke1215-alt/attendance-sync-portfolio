@@ -39,10 +39,17 @@ export function PermissionPanel(props: Props & { publicDemo?: boolean }) {
         )}
       </nav>
       {section === "audit" ? (
-        <PermissionAuditPanel
-          employee={props.employee}
-          resetAccount={props.resetAccount}
-        />
+        <>
+          {props.publicDemo && (
+            <p className="notice notice-quiet" role="note">
+              公開デモには架空の初期監査サンプルが含まれます。これらは、このブラウザーの利用者が行った操作ではありません。
+            </p>
+          )}
+          <PermissionAuditPanel
+            employee={props.employee}
+            resetAccount={props.resetAccount}
+          />
+        </>
       ) : section === "sync" && !props.publicDemo ? (
         <OrganizationSyncPanel {...props} />
       ) : (

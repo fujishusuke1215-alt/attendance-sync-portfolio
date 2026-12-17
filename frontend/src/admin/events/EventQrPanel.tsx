@@ -3,30 +3,33 @@ import { employeeApi, errorCode, post } from "../../api";
 import { dateLabel, timeLabel } from "../../calendar";
 import { Failure } from "../../Failure";
 import type { Employee } from "../../identity/demoAccounts";
-import { useResource } from "../../useResource";
-import { eventQrPath, type EventQrState } from "./eventQrApi";
+import { useQrStatus, openQrForDemo } from "../qrprint/qrPrintApi";
+import { eventQrPath, type EventQrDetails } from "./eventQrApi";
 import { QrImageDownload } from "../qrprint/QrImageDownload";
-import { QrPrintPanel } from "../qrprint/QrPrintPanel";
+import { isPrintBlocked, QrPrintPanel } from "../qrprint/QrPrintPanel";
 
 export function EventQrPanel({
   occurrenceId,
   employee,
+  publicDemo,
   resetAccount,
   close,
 }: {
   occurrenceId: string;
   employee: Employee;
+  publicDemo: boolean;
   resetAccount: () => void;
   close: () => void;
 }) {
   const path = eventQrPath(occurrenceId);
-  const { resource, retry } = useResource<EventQrState>(path, employee);
+  const { resource, retry } = useQrStatus<EventQrDetails>(path, employee);
   const [pendingRevision, setPendingRevision] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState<string>();
   const submitting = useRef(false);
-  const [printTarget, setPrintTarget] = useState<EventQrState["occurrence"]>();
+  const [printTarget, setPrintTarget] =
+    useState<EventQrDetails["occurrence"]>();
 
   function refresh() {
     setError(undefined);
@@ -65,12 +68,20 @@ export function EventQrPanel({
 
   const state = resource.kind === "success" ? resource.value : null;
   const current = state?.current;
+  const printOccurrence = printTarget && (state?.occurrence ?? printTarget);
+  const failure = resource.kind === "error" ? resource.code : error;
+  const printBlocked = state?.canModify === false || isPrintBlocked(failure);
   return (
     <section
       className="event-editor event-qr-panel"
       aria-labelledby="event-qr-title"
     >
       <h4 id="event-qr-title">開催回の掲示用QR</h4>
+      <p className="notice notice-quiet">
+        {publicDemo
+          ? "このQRは同じブラウザーデモ内の操作ボタンで試してください。別端末は別のデモ領域のため、発行元のQRを共有しても受付できません。"
+          : "このPCで受付を試せます。LAN経由でスマートフォンを使う場合は、先にPCの接続用QRを読み取り、同じブラウザーでイベントQRを開いてください。"}
+      </p>
       {resource.kind === "loading" && (
         <p role="status">発行状態を確認しています。</p>
       )}
@@ -111,13 +122,17 @@ export function EventQrPanel({
                 width={280}
                 height={280}
               />
-              <button
-                className="button button-secondary"
-                type="button"
-                onClick={() => openQrForDemo(current.url, "a")}
-              >
-                ブラウザーで社員Aとして受付する
-              </button>
+              {state.canCheckIn && (
+                <button
+                  className="button button-secondary"
+                  type="button"
+                  onClick={() => openQrForDemo(current.url, "a")}
+                >
+                  {publicDemo
+                    ? "ブラウザーで社員Aとして受付する"
+                    : "このPCで社員Aとして受付する"}
+                </button>
+              )}
               <div className="permission-actions">
                 <QrImageDownload
                   path={path}
@@ -152,10 +167,11 @@ export function EventQrPanel({
               )}
             </>
           )}
-          {state.canModify && (
+          {state.canModify && !printBlocked && (
             <button
               className="button button-secondary"
               aria-expanded={!!printTarget}
+              disabled={busy || !!error}
               onClick={() =>
                 setPrintTarget(printTarget ? undefined : state.occurrence)
               }
@@ -191,14 +207,14 @@ export function EventQrPanel({
       {error && (
         <Failure code={error} retry={refresh} resetAccount={resetAccount} />
       )}
-      {printTarget && state?.canModify && (
+      {printOccurrence && !printBlocked && (
         <QrPrintPanel
           path={path}
-          label={`${printTarget.seriesName} ／ ${printTarget.name}（${dateLabel(printTarget.startDate)} ～ ${dateLabel(printTarget.endDate)}）`}
+          label={`${printOccurrence.seriesName} ／ ${printOccurrence.name}（${dateLabel(printOccurrence.startDate)} ～ ${dateLabel(printOccurrence.endDate)}）`}
           prefix={`event-${occurrenceId}-qr-print-`}
           employee={employee}
           resetAccount={resetAccount}
-          statusQr={state?.current}
+          statusQr={busy || error ? undefined : state?.current}
         />
       )}
       <div className="permission-actions">
@@ -213,10 +229,4 @@ export function EventQrPanel({
       </div>
     </section>
   );
-}
-
-function openQrForDemo(url: string, employee: string) {
-  const target = new URL(url);
-  target.searchParams.set("demo", employee);
-  window.open(target.href, "_blank", "noopener,noreferrer");
 }

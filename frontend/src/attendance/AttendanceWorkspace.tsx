@@ -3,6 +3,7 @@ import { tokyoDate } from "../calendar";
 import type { Employee } from "../identity/demoAccounts";
 import { TeamAttendancePanel } from "../TeamAttendancePanel";
 import { EventAttendancePanel } from "./EventAttendancePanel";
+import type { EventSelectionState } from "./eventAttendanceViewApi";
 
 export function AttendanceWorkspace({
   employee,
@@ -21,6 +22,7 @@ export function AttendanceWorkspace({
     canViewTeam ? "team" : "events",
   );
   const [date, setDate] = useState(tokyoDate);
+  const [eventSelection, setEventSelection] = useState<EventSelectionState>({});
   const active =
     canViewTeam && (!canViewEvents || requested === "team") ? "team" : "events";
 
@@ -56,6 +58,8 @@ export function AttendanceWorkspace({
           employee={employee}
           resetAccount={resetAccount}
           onAccessDenied={onEventAccessDenied}
+          selection={eventSelection}
+          onSelectionChange={setEventSelection}
         />
       )}
     </div>

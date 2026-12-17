@@ -8,6 +8,7 @@ import {
   downloadImage,
   printDesignPath,
   readCurrentQr,
+  useQrStatus,
   type PrintableQr,
   type PrintDesignState,
 } from "./qrPrintApi";
@@ -27,15 +28,27 @@ type Props = {
   statusQr: PrintableQr | null | undefined;
 };
 
+export function isPrintBlocked(code: string | undefined) {
+  return (
+    code !== undefined &&
+    [
+      "access_denied",
+      "authentication_required",
+      "event_qr_ended",
+      "event_occurrence_ended",
+      "event_series_hidden",
+      "event_occurrence_hidden",
+      "event_occurrence_not_found",
+    ].includes(code)
+  );
+}
+
 export function QrPrintPanel(props: Props) {
   const settings = useResource<PrintDesignState>(
     printDesignPath(props.path),
     props.employee,
   );
-  const qr = useResource<{ current: PrintableQr | null }>(
-    props.path,
-    props.employee,
-  );
+  const qr = useQrStatus<{ canModify?: boolean }>(props.path, props.employee);
   if (settings.resource.kind === "error")
     return (
       <Failure
@@ -54,6 +67,8 @@ export function QrPrintPanel(props: Props) {
     );
   if (settings.resource.kind !== "success" || qr.resource.kind !== "success")
     return <p role="status">印刷デザインを読み込んでいます。</p>;
+  if (qr.resource.value.canModify === false)
+    return <Failure code="event_occurrence_ended" />;
   return (
     <PrintEditor
       {...props}
@@ -97,14 +112,16 @@ function PrintEditor({
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [backgroundBusy, setBackgroundBusy] = useState(false);
   const pending = useRef<AbortController | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const title = useId();
   const limits = settings.limits;
-  const occurrenceEnded = error === "event_occurrence_ended";
+  const locked = statusQr === undefined || isPrintBlocked(error);
   const validation = validateDesign(design, limits);
   const background = useBackground(design.backgroundId, employee);
-  const ready = !validation && (!design.backgroundId || !!background.image);
+  const ready =
+    !locked && !validation && (!design.backgroundId || !!background.image);
   const paper = paperSizes.find(
     (size) => size.width === design.width && size.height === design.height,
   );
@@ -123,6 +140,8 @@ function PrintEditor({
   async function run(action: "save" | "png" | "refresh") {
     if (
       pending.current ||
+      locked ||
+      backgroundBusy ||
       (validation && action !== "refresh") ||
       (action === "png" && !ready)
     )
@@ -151,7 +170,7 @@ function PrintEditor({
         return;
       }
 
-      const current = await readCurrentQr(path, employee, signal);
+      const current = await readCurrentQr("poster", path, employee, signal);
       if (signal.aborted) return;
       setQr(current);
       if (action === "refresh") return;
@@ -167,7 +186,7 @@ function PrintEditor({
           "image/png",
         ),
       );
-      const latest = await readCurrentQr(path, employee, signal);
+      const latest = await readCurrentQr("poster", path, employee, signal);
       if (signal.aborted) return;
       if (latest.revision !== current.revision || latest.url !== current.url) {
         setQr(latest);
@@ -182,15 +201,7 @@ function PrintEditor({
     } catch (cause) {
       if (!signal.aborted) {
         const code = errorCode(cause);
-        if (
-          [
-            "qr_print_unissued",
-            "event_series_hidden",
-            "event_occurrence_hidden",
-            "access_denied",
-          ].includes(code)
-        )
-          setQr(null);
+        if (code === "qr_print_unissued" || isPrintBlocked(code)) setQr(null);
         setError(code);
       }
     } finally {
@@ -212,20 +223,26 @@ function PrintEditor({
       </p>
       <div className="qr-print-columns">
         <form className="event-form" onSubmit={save}>
-          <fieldset disabled={busy || occurrenceEnded}>
+          <fieldset disabled={busy || locked}>
             <QrBackgrounds
               employee={employee}
               resetAccount={resetAccount}
               limits={limits}
               selected={design.backgroundId}
-              select={(backgroundId) =>
-                setDesign({
-                  ...design,
-                  backgroundId,
-                  backgroundZoom: 100,
-                  backgroundX: 50,
-                  backgroundY: 50,
-                })
+              busy={backgroundBusy}
+              setBusy={setBackgroundBusy}
+              select={(backgroundId, previousId) =>
+                setDesign((current) =>
+                  current.backgroundId !== previousId
+                    ? current
+                    : {
+                        ...current,
+                        backgroundId,
+                        backgroundZoom: 100,
+                        backgroundX: 50,
+                        backgroundY: 50,
+                      },
+                )
               }
             />
             {design.backgroundId && (
@@ -352,14 +369,18 @@ function PrintEditor({
               <button
                 className="button"
                 type="submit"
-                disabled={!!validation || error === "qr_print_design_changed"}
+                disabled={
+                  backgroundBusy ||
+                  !!validation ||
+                  error === "qr_print_design_changed"
+                }
               >
                 印刷設定を保存
               </button>
               <button
                 className="button button-secondary"
                 type="button"
-                disabled={!ready || !qr}
+                disabled={backgroundBusy || !ready || !qr}
                 onClick={() => void run("png")}
               >
                 印刷用PNGをダウンロード
@@ -369,9 +390,11 @@ function PrintEditor({
         </form>
         <div className="qr-print-preview">
           <p>
-            {qr
-              ? "プレビューのQR 発行番号 " + qr.revision
-              : "発行後に印刷用PNGを保存できます。"}
+            {locked
+              ? "現在、印刷設定の変更と印刷用PNGの保存はできません。"
+              : qr
+                ? "プレビューのQR 発行番号 " + qr.revision
+                : "発行後に印刷用PNGを保存できます。"}
           </p>
           {background.error && (
             <Failure
@@ -389,7 +412,7 @@ function PrintEditor({
           <button
             className="text-button"
             type="button"
-            disabled={busy || occurrenceEnded}
+            disabled={busy || locked || backgroundBusy}
             onClick={() => void run("refresh")}
           >
             現在のQRを確認
@@ -404,7 +427,12 @@ function PrintEditor({
       )}
       {error && <Failure code={error} resetAccount={resetAccount} />}
       {error === "qr_print_design_changed" && (
-        <button className="text-button" type="button" onClick={reloadSettings}>
+        <button
+          className="text-button"
+          type="button"
+          disabled={locked || backgroundBusy}
+          onClick={reloadSettings}
+        >
           保存済みの設定を読み込む
         </button>
       )}

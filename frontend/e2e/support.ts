@@ -148,6 +148,26 @@ export const test = base.extend<{
   resetDemoData: void;
   activeQr: { token: string; link: string };
 }>({
+  page: async ({ page }, use) => {
+    await page.context().clearCookies();
+    if (process.env.ATTENDANCE_TEST_PUBLIC_DEMO !== "true") {
+      const unlocked = await page.request.post(`${origin}/demo/unlock`, {
+        headers: { Origin: origin },
+        data: { key: access },
+      });
+      if (!unlocked.ok())
+        throw new Error(
+          `Could not open the demo session (HTTP ${unlocked.status()}).`,
+        );
+      const signedOut = await page.request.post(`${origin}/demo/session`, {
+        headers: { Origin: origin },
+        data: { employee: null },
+      });
+      if (!signedOut.ok())
+        throw new Error("Could not reset the test account selection.");
+    }
+    await use(page);
+  },
   resetDemoData: [
     async ({}, use) => {
       runDisposableSql(resetSql);
@@ -174,8 +194,35 @@ export const test = base.extend<{
 
 export { expect };
 
+export async function chooseDemoAccount(page: Page, name: string) {
+  const accounts = page.locator("details.demo-account-list");
+  const switchAccount = page.getByRole("button", {
+    name: "社員を切り替える",
+    exact: true,
+  });
+  const state = await Promise.race([
+    accounts.waitFor({ state: "visible" }).then(() => "chooser" as const),
+    switchAccount.waitFor({ state: "visible" }).then(() => "session" as const),
+  ]);
+
+  if (state === "session") {
+    await switchAccount.click();
+    await accounts.waitFor({ state: "visible" });
+  }
+
+  if (
+    !(await accounts.evaluate(
+      (element) => (element as HTMLDetailsElement).open,
+    ))
+  )
+    await accounts.locator("summary").click();
+  await accounts.getByRole("button", { name, exact: true }).click();
+}
+
 export function select(page: Page, employee: "A" | "B") {
-  return page.getByRole("button", { name: "社員" + employee, exact: true });
+  return page
+    .locator("details.demo-account-list")
+    .getByRole("button", { name: "社員" + employee, exact: true });
 }
 
 export function resultTime(page: Page) {

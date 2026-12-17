@@ -2,18 +2,18 @@ import type { Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { tokyoDate } from "../src/calendar";
 import {
+  chooseDemoAccount,
   expect,
   test,
   origin,
   normalLink,
-  select,
   runDisposableSql,
 } from "./support";
 
 async function signInForPermissions(page: Page, name: string) {
   await page.goto(normalLink);
-  await page.getByRole("button", { name, exact: true }).click();
-  await expect(page.getByRole("heading", { name: "今日の出社" })).toBeVisible();
+  await chooseDemoAccount(page, name);
+  await expect(page.locator(".identity strong")).toHaveText(name);
 }
 
 async function changePermission(
@@ -51,7 +51,7 @@ test("administrator changes explicit scope, while audit and rejected operations 
     page.getByText("社員Bの「全社の閲覧範囲」を付与しました。"),
   ).toBeVisible();
   await page.getByRole("button", { name: "社員を切り替える" }).click();
-  await select(page, "B").click();
+  await chooseDemoAccount(page, "社員B");
   await page.getByRole("button", { name: "出欠管理" }).click();
   const roster = page.getByRole("list", { name: "担当メンバーの出勤状況" });
   await expect(roster.getByText("社員C", { exact: true })).toBeVisible();
@@ -118,9 +118,45 @@ test("administrator changes explicit scope, while audit and rejected operations 
     page.getByText("社員Bの「全社の閲覧範囲」を解除しました。"),
   ).toBeVisible();
   await page.getByRole("button", { name: "社員を切り替える" }).click();
-  await select(page, "B").click();
+  await chooseDemoAccount(page, "社員B");
   await expect(page.getByRole("heading", { name: "今日の出社" })).toBeVisible();
   await expect(page.getByRole("button", { name: "出欠管理" })).toHaveCount(0);
+});
+
+test("an inactive department can only be selected to revoke an existing grant", async ({
+  page,
+}) => {
+  await signInForPermissions(page, "管理者");
+  await page.getByRole("button", { name: "権限管理" }).click();
+  const employee = page.getByLabel("対象の社員");
+  const department = page.getByLabel("対象の部署");
+  const west = "全社 / 営業本部 / 法人営業部 / 西日本営業課";
+  await employee.selectOption({ label: "社員B" });
+  await department.selectOption({ label: west });
+  await changePermission(page, "閲覧範囲を付与", west);
+  await expect(
+    page.getByText(/西日本営業課の閲覧範囲」を付与しました/),
+  ).toBeVisible();
+
+  runDisposableSql(
+    "UPDATE departments SET active = false WHERE id = 'sales_west';",
+  );
+  await page.getByRole("button", { name: "監査記録" }).click();
+  await page.getByRole("button", { name: "権限の設定" }).click();
+  await employee.selectOption({ label: "社員A" });
+  const westOption = department.locator('option[value="sales_west"]');
+  await expect(westOption).toHaveCount(0);
+  await employee.selectOption({ label: "社員B" });
+  await department.selectOption({ label: west + "（無効・解除のみ）" });
+  await changePermission(page, "閲覧範囲を解除", west);
+  await expect(
+    page.getByText(/無効・解除のみ）の閲覧範囲」を解除しました/),
+  ).toBeVisible();
+  await expect(westOption).toHaveCount(0);
+  await expect(department).toHaveValue("");
+  await expect(
+    page.getByRole("button", { name: "閲覧範囲を付与" }),
+  ).toBeDisabled();
 });
 
 test("self-revocation exits permission management and the remaining administrator cannot revoke themselves", async ({

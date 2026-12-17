@@ -1,11 +1,11 @@
 import type { Page } from "@playwright/test";
 import { tokyoDate } from "../src/calendar";
 import {
+  chooseDemoAccount,
   expect,
   limitedAccess,
   limitedOrigin,
   normalLink,
-  select,
   test,
 } from "./support";
 
@@ -100,7 +100,7 @@ test("an administrator publishes an occurrence QR, and a phone browser records o
       limitedOrigin + "/#" + new URLSearchParams({ access: limitedAccess }),
     );
     await expect(
-      employee.getByRole("heading", { name: "利用する社員を選ぶ" }),
+      employee.getByRole("heading", { name: "出社ノートを試す" }),
     ).toBeVisible();
     await employee.goto(first.phoneUrl);
     await expect(
@@ -108,7 +108,7 @@ test("an administrator publishes an occurrence QR, and a phone browser records o
         "社員を選ぶと、疑似ログイン後にイベントの出席を記録します。",
       ),
     ).toBeVisible();
-    await select(employee, "A").click();
+    await chooseDemoAccount(employee, "社員A");
     const receipt = employee.getByRole("region", { name: "イベント出席受付" });
     await expect(receipt).toContainText("イベントの出席を記録しました");
     const time = await receipt.locator("time").getAttribute("datetime");
@@ -122,6 +122,37 @@ test("an administrator publishes an occurrence QR, and a phone browser records o
     await expect(receipt).toContainText("今日は出席受付済みです");
     await expect(receipt.locator("time")).toHaveAttribute("datetime", time!);
 
+    // Change the browser date only. PostgreSQL boundary coverage uses the injected Java clock.
+    await employee.clock.setFixedTime(new Date("2027-01-31T14:59:59Z"));
+    const eventPath = "/api/v1/me/event-attendances";
+    let attempts = 0;
+    employee.on("request", (request) => {
+      if (
+        request.method() === "POST" &&
+        new URL(request.url()).pathname === eventPath
+      )
+        attempts++;
+    });
+    await employee.route(
+      "**" + eventPath,
+      async (route) => {
+        const upstream = await route.fetch();
+        expect(upstream.status()).toBe(200);
+        await route.abort("failed");
+      },
+      { times: 1 },
+    );
+    await employee.goto(first.phoneUrl);
+    await expect(receipt.getByRole("alert")).toContainText(
+      "接続を確認できません",
+    );
+    await employee.clock.setFixedTime(new Date("2027-01-31T15:00:01Z"));
+    await receipt.getByRole("button", { name: "もう一度試す" }).click();
+    await expect(receipt.getByRole("alert")).toContainText(
+      "日本時間の日付が変わりました",
+    );
+    await expect(receipt.getByRole("alert")).toContainText("イベントQR");
+    expect(attempts).toBe(1);
     await panel.getByRole("button", { name: "イベントQRを更新" }).click();
     const confirmation = panel.getByRole("group", {
       name: "イベントQR更新の確認",

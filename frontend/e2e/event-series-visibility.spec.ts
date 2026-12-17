@@ -2,12 +2,12 @@ import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { tokyoDate } from "../src/calendar";
 import {
+  chooseDemoAccount,
   expect,
   limitedAccess,
   limitedOrigin,
   normalLink,
   origin,
-  select,
   test,
 } from "./support";
 
@@ -78,9 +78,11 @@ test("hiding a series revokes its posters, keeps CSV access, and restores only i
     const { current } = (await response.json()) as {
       current: { url: string; revision: string };
     };
+    const url = new URL(current.url);
+    const phoneUrl = limitedOrigin + url.pathname + url.hash;
     await panel.getByRole("button", { name: "QR管理を閉じる" }).click();
     await button(page, "開催回一覧へ戻る").click();
-    return current;
+    return { ...current, phoneUrl };
   }
   const initial = await poster("1");
   expect(initial.revision).toBe("1");
@@ -91,9 +93,11 @@ test("hiding a series revokes its posters, keeps CSV access, and restores only i
   const organizer = await browser.newContext();
   try {
     const employee = await phone.newPage();
-    await employee.goto(normalLink);
-    await select(employee, "A").click();
-    await employee.goto(initial.url);
+    await employee.goto(
+      limitedOrigin + "/#" + new URLSearchParams({ access: limitedAccess }),
+    );
+    await chooseDemoAccount(employee, "社員A");
+    await employee.goto(initial.phoneUrl);
     const receipt = employee.getByRole("region", { name: "イベント出席受付" });
     await expect(receipt).toContainText("イベントの出席を記録しました");
     const time = (await receipt.locator("time").getAttribute("datetime"))!;
@@ -111,12 +115,12 @@ test("hiding a series revokes its posters, keeps CSV access, and restores only i
     await expect(confirm).toContainText("出欠記録は全日程CSVに残ります");
     await confirm.getByRole("button", { name: "非表示を確定" }).click();
     await expect(series).toHaveCount(0);
-    await employee.goto(initial.url);
+    await employee.goto(initial.phoneUrl);
     await expect(receipt.getByRole("alert")).toContainText("このQRは無効です");
 
     const viewer = await organizer.newPage();
     await viewer.goto(normalLink);
-    await button(viewer, "イベント担当者").click();
+    await chooseDemoAccount(viewer, "イベント担当者");
     await button(viewer, "出欠管理").click();
     const seriesSelect = viewer.getByRole("combobox", {
       name: "シリーズ",
@@ -162,12 +166,12 @@ test("hiding a series revokes its posters, keeps CSV access, and restores only i
     await expect(firstRow).toContainText("開催期間中");
     await expect(secondRow).toHaveCount(0);
     await expect(occurrenceList).toContainText("第3回");
-    await employee.goto(initial.url);
+    await employee.goto(initial.phoneUrl);
     await expect(receipt.getByRole("alert")).toContainText("このQRは無効です");
     const replacement = await poster("2");
     expect(replacement.revision).toBe("2");
     expect(replacement.url).not.toBe(initial.url);
-    await employee.goto(replacement.url);
+    await employee.goto(replacement.phoneUrl);
     await expect(receipt).toContainText("今日は出席受付済みです");
     await expect(receipt.locator("time")).toHaveAttribute("datetime", time);
   } finally {

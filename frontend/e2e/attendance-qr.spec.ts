@@ -2,12 +2,12 @@ import type { Page } from "@playwright/test";
 import {
   access,
   attendanceQr,
+  chooseDemoAccount,
   expect,
   limitedOrigin,
   limitedAccess,
   normalLink,
   resultTime,
-  select,
   test,
 } from "./support";
 
@@ -57,7 +57,7 @@ test("administrator issues and replaces the posted QR; the old scan is rejected 
   try {
     const employee = await employeeContext.newPage();
     await employee.goto(normalLink);
-    await select(employee, "A").click();
+    await chooseDemoAccount(employee, "社員A");
     await expect(employee.getByText("未打刻", { exact: true })).toBeVisible();
     await expect(
       employee.getByRole("button", { name: "出社打刻用QR", exact: true }),

@@ -6,7 +6,7 @@ import { networkInterfaces } from "node:os";
 import { extname } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import QRCode from "qrcode";
+import { createPrintableQr } from "../src/admin/qrprint/qrPresentation.mjs";
 
 const bodyLimit = 2048;
 const backgroundLimit = 5 * 1024 * 1024;
@@ -254,36 +254,15 @@ export async function startGateway({
       upstream.ok
     ) {
       const { current, ...scope } = await upstream.json();
-      if (current === null) {
-        json(res, upstream.status, { ...scope, current });
-      } else {
-        const event = action === "event-qr-status";
-        const url = new URL(
-          event ? "/qr-event" : "/qr-check-in",
-          attendanceOrigin ?? origin,
-        );
-        const fields = new URLSearchParams({ qr: current.token });
-        if (event) fields.set("occurrence", scope.occurrence.id);
-        url.hash = fields.toString();
-        const qr = QRCode.create(url.href, {
-          errorCorrectionLevel: "M",
-        }).modules;
-        const image = await QRCode.toDataURL(url.href, {
-          width: 540,
-          margin: 4,
-          errorCorrectionLevel: "M",
-        });
-        json(res, upstream.status, {
-          ...scope,
-          current: {
-            revision: current.revision,
-            issuedAt: current.issuedAt,
-            url: url.href,
-            image,
-            grid: { size: qr.size, cells: qr.data.join("") },
-          },
-        });
-      }
+      const printable =
+        current === null
+          ? null
+          : await createPrintableQr(
+              attendanceOrigin ?? origin,
+              current,
+              scope.occurrence?.id,
+            );
+      json(res, upstream.status, { ...scope, current: printable });
     } else if (
       ["qr-issue", "qr-rotate", "event-qr-issue", "event-qr-rotate"].includes(
         action,
@@ -361,11 +340,20 @@ export async function startGateway({
     }
     const url = new URL(req.url, origin);
     if (url.origin !== origin) throw new GatewayError(403, "access_denied");
-    if (!canManage && url.pathname.startsWith("/api/v1/admin/")) {
+    // The personal preview exposes only the selected employee's own actions.
+    // A manager or organizer can still use their personal QR and history.
+    const personalApi =
+      (req.method === "GET" &&
+        ["/api/v1/me", apiBase, apiBase + "/today"].includes(url.pathname)) ||
+      (req.method === "POST" &&
+        [apiBase, eventAttendance].includes(url.pathname));
+    if (!canManage && url.pathname.startsWith("/api/v1/") && !personalApi) {
       throw new GatewayError(404, "not_found");
     }
     const asset = assets.get(
-      ["/qr-check-in", "/qr-event"].includes(url.pathname) ? "/" : url.pathname,
+      ["/demo/start", "/qr-check-in", "/qr-event"].includes(url.pathname)
+        ? "/"
+        : url.pathname,
     );
     if (req.method === "GET" && asset) {
       res.writeHead(200, { "Content-Type": asset.mime });
@@ -488,6 +476,10 @@ export async function startGateway({
       json(res, 200, {
         employee: session.employee,
         managementEnabled: canManage,
+        publicDemo: false,
+        resumeAvailable: false,
+        currentSampleData: true,
+        initializedMillis: 0,
       });
       return;
     }

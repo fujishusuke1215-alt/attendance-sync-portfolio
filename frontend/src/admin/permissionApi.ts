@@ -4,6 +4,7 @@ export type Department = {
   id: string;
   displayName: string;
   parentId: string | null;
+  active: boolean;
 };
 export type Directory = {
   actorId: string;

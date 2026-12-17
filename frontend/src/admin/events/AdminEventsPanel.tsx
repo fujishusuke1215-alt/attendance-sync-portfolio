@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { dateLabel } from "../../calendar";
 import { Failure } from "../../Failure";
 import type { Employee } from "../../identity/demoAccounts";
@@ -23,7 +23,11 @@ const stateLabels: Record<Occurrence["state"], string> = {
   ended: "終了",
 };
 
-type Props = { employee: Employee; resetAccount: () => void };
+type Props = {
+  employee: Employee;
+  resetAccount: () => void;
+  publicDemo: boolean;
+};
 
 export function AdminEventsPanel(props: Props) {
   const [view, setView] = useState<
@@ -31,7 +35,12 @@ export function AdminEventsPanel(props: Props) {
   >("visible");
   return (
     <section className="card admin-events">
-      <h1>イベント管理</h1>
+      <h1>イベント作成・QR管理</h1>
+      {props.publicDemo && (
+        <p className="notice notice-quiet" role="note">
+          公開デモの開催回と監査記録には架空の初期サンプルが含まれます。初期記録はこのブラウザーの利用者が行った操作ではありません。
+        </p>
+      )}
       <nav className="tabs" aria-label="イベントの表示">
         <button
           aria-pressed={view === "visible"}
@@ -59,7 +68,7 @@ export function AdminEventsPanel(props: Props) {
   );
 }
 
-function VisibleEventsPanel({ employee, resetAccount }: Props) {
+function VisibleEventsPanel({ employee, resetAccount, publicDemo }: Props) {
   const { resource, retry } = useResource<EventList>(eventsPath, employee);
   const [target, setTarget] = useState<Pick<Series, "id" | "name"> | null>(
     null,
@@ -72,14 +81,21 @@ function VisibleEventsPanel({ employee, resetAccount }: Props) {
   const [seriesQuery, setSeriesQuery] = useState("");
   const [occurrenceQuery, setOccurrenceQuery] = useState("");
   const [newestFirst, setNewestFirst] = useState(false);
+  const sortDescription = useId();
   const [step, setStep] = useState<"series" | "occurrences" | "detail">(
     "series",
   );
+  const previousStep = useRef(step);
+  const seriesTrigger = useRef<HTMLButtonElement | null>(null);
+  const occurrenceTrigger = useRef<HTMLButtonElement | null>(null);
+  const occurrencesHeading = useRef<HTMLHeadingElement>(null);
+  const detailHeading = useRef<HTMLHeadingElement>(null);
   const [isNarrow, setIsNarrow] = useState(
     () =>
       typeof window !== "undefined" &&
       window.matchMedia("(max-width: 47.999rem)").matches,
   );
+  const qrVisible = showQr && (!isNarrow || step === "detail");
   const canCreate = resource.kind !== "error";
   const groups =
     resource.kind === "success"
@@ -89,8 +105,14 @@ function VisibleEventsPanel({ employee, resetAccount }: Props) {
             left.id.localeCompare(right.id),
         )
       : [];
+  const defaultSeries =
+    groups.find((series) =>
+      series.occurrences.some(
+        (occurrence) => occurrence.state === "in_progress",
+      ),
+    ) ?? groups[0];
   const selectedSeries =
-    groups.find((series) => series.id === selectedSeriesId) ?? groups[0];
+    groups.find((series) => series.id === selectedSeriesId) ?? defaultSeries;
   const occurrences = selectedSeries
     ? [...selectedSeries.occurrences].sort((left, right) => {
         const dateOrder = left.startDate.localeCompare(right.startDate);
@@ -134,9 +156,19 @@ function VisibleEventsPanel({ employee, resetAccount }: Props) {
   }, []);
 
   useEffect(() => {
+    const previous = previousStep.current;
+    previousStep.current = step;
+    if (!isNarrow || previous === step) return;
+    if (step === "detail") detailHeading.current?.focus();
+    else if (step === "series") seriesTrigger.current?.focus();
+    else if (previous === "detail") occurrenceTrigger.current?.focus();
+    else occurrencesHeading.current?.focus();
+  }, [isNarrow, step]);
+
+  useEffect(() => {
     if (resource.kind !== "success") return;
     if (!groups.some((series) => series.id === selectedSeriesId)) {
-      setSelectedSeriesId(groups[0]?.id);
+      setSelectedSeriesId(defaultSeries?.id);
       setSelectedOccurrenceId(undefined);
       setShowQr(false);
       return;
@@ -152,6 +184,7 @@ function VisibleEventsPanel({ employee, resetAccount }: Props) {
     }
   }, [
     groups,
+    defaultSeries,
     resource.kind,
     selectedOccurrenceId,
     selectedSeries,
@@ -275,7 +308,10 @@ function VisibleEventsPanel({ employee, resetAccount }: Props) {
                       className="event-qr-series-select"
                       type="button"
                       aria-pressed={series.id === selectedSeries?.id}
-                      onClick={() => selectSeries(series)}
+                      onClick={(event) => {
+                        seriesTrigger.current = event.currentTarget;
+                        selectSeries(series);
+                      }}
                     >
                       {series.name}
                     </button>
@@ -373,7 +409,9 @@ function VisibleEventsPanel({ employee, resetAccount }: Props) {
             >
               シリーズ一覧へ戻る
             </button>
-            <h2>{selectedSeries?.name ?? "開催回一覧"}</h2>
+            <h2 ref={occurrencesHeading} tabIndex={-1}>
+              {selectedSeries?.name ?? "開催回一覧"}
+            </h2>
             {selectedSeries ? (
               <>
                 <label className="event-qr-grid-search">
@@ -396,19 +434,17 @@ function VisibleEventsPanel({ employee, resetAccount }: Props) {
                   </button>
                 )}
                 <div className="event-qr-occurrence-header">
-                  <span>回</span>
-                  <span>開催回名</span>
                   <button
                     type="button"
-                    className="event-qr-date-sort"
-                    aria-label="開催日で並べ替え"
-                    aria-sort={newestFirst ? "descending" : "ascending"}
+                    className="text-button"
+                    aria-describedby={sortDescription}
                     onClick={() => setNewestFirst((value) => !value)}
                   >
-                    開催日 {newestFirst ? "↓" : "↑"}
+                    開催日で並べ替え
                   </button>
-                  <span>開催状態</span>
-                  <span>操作</span>
+                  <span id={sortDescription} role="status">
+                    {newestFirst ? "降順（遅い日から）" : "昇順（早い日から）"}
+                  </span>
                 </div>
                 <ul
                   className="event-occurrence-list event-qr-occurrence-list"
@@ -430,7 +466,10 @@ function VisibleEventsPanel({ employee, resetAccount }: Props) {
                           type="button"
                           aria-label={`開催回の詳細を表示 第${occurrence.occurrenceNumber}回 ${occurrence.name}`}
                           aria-current={selected ? "true" : undefined}
-                          onClick={() => selectOccurrence(occurrence)}
+                          onClick={(event) => {
+                            occurrenceTrigger.current = event.currentTarget;
+                            selectOccurrence(occurrence);
+                          }}
                         >
                           <span>第{occurrence.occurrenceNumber}回</span>
                           <strong>{occurrence.name}</strong>
@@ -454,12 +493,12 @@ function VisibleEventsPanel({ employee, resetAccount }: Props) {
                           <button
                             className="text-button"
                             type="button"
-                            aria-expanded={selected && showQr}
-                            onClick={() => {
-                              if (!selected) {
-                                selectOccurrence(occurrence);
-                              } else {
-                                setShowQr((value) => !value);
+                            aria-expanded={selected && qrVisible}
+                            onClick={(event) => {
+                              occurrenceTrigger.current = event.currentTarget;
+                              if (!selected) selectOccurrence(occurrence);
+                              else {
+                                setShowQr(!qrVisible);
                                 setStep("detail");
                               }
                             }}
@@ -528,13 +567,18 @@ function VisibleEventsPanel({ employee, resetAccount }: Props) {
           <button
             className="event-qr-grid-back"
             type="button"
-            onClick={() => setStep("occurrences")}
+            onClick={() => {
+              setShowQr(false);
+              setStep("occurrences");
+            }}
           >
             開催回一覧へ戻る
           </button>
           {selectedOccurrence && selectedSeries ? (
             <>
-              <h2>選択した開催回の詳細</h2>
+              <h2 ref={detailHeading} tabIndex={-1}>
+                選択した開催回の詳細
+              </h2>
               <dl className="event-qr-detail-summary">
                 <div>
                   <dt>シリーズ</dt>
@@ -560,12 +604,13 @@ function VisibleEventsPanel({ employee, resetAccount }: Props) {
                   <dd>{stateLabels[selectedOccurrence.state]}</dd>
                 </div>
               </dl>
-              {showQr && (!isNarrow || step === "detail") ? (
+              {qrVisible ? (
                 <EventQrPanel
                   key={selectedOccurrence.id}
                   occurrenceId={selectedOccurrence.id}
                   employee={employee}
                   resetAccount={resetAccount}
+                  publicDemo={publicDemo}
                   close={() => setShowQr(false)}
                 />
               ) : (

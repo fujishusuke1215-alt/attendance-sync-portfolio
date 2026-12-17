@@ -4,21 +4,19 @@ import { dateLabel, timeLabel, tokyoDate } from "../calendar";
 import { Failure } from "../Failure";
 import type { Employee } from "../identity/demoAccounts";
 import { useResource } from "../useResource";
+import { useQrStatus, openQrForDemo } from "./qrprint/qrPrintApi";
 import { QrImageDownload } from "./qrprint/QrImageDownload";
 import { QrPrintPanel } from "./qrprint/QrPrintPanel";
-import {
-  attendanceQrPath,
-  type AttendanceQrAudit,
-  type AttendanceQrState,
-} from "./attendanceQrApi";
+import { attendanceQrPath, type AttendanceQrAudit } from "./attendanceQrApi";
 
 type Props = { employee: Employee; resetAccount: () => void };
 
-export function AttendanceQrPanel({ employee, resetAccount }: Props) {
-  const { resource, retry: reloadQr } = useResource<AttendanceQrState>(
-    attendanceQrPath,
-    employee,
-  );
+export function AttendanceQrPanel({
+  employee,
+  resetAccount,
+  publicDemo,
+}: Props & { publicDemo: boolean }) {
+  const { resource, retry: reloadQr } = useQrStatus(attendanceQrPath, employee);
   const [pendingRevision, setPendingRevision] = useState<string>();
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
@@ -71,6 +69,11 @@ export function AttendanceQrPanel({ employee, resetAccount }: Props) {
     <section className="card permission-card">
       <h1>出社打刻用QR</h1>
       <div className="permission-content attendance-qr-content">
+        <p className="notice notice-quiet">
+          {publicDemo
+            ? "発行済みQRは同じブラウザーデモ内のボタンで試してください。別端末・別ブラウザーは別のデモ領域になるため、このQRを共有しても打刻できません。スマートフォンではREADMEの固定QRから始めると、その端末専用のQRが用意されます。"
+            : "このPCで新入社員の打刻を試せます。スマートフォンで試す場合は先にPCの接続用QRを読み取り、同じブラウザーで出社打刻用QRを開いてください。"}
+        </p>
         {resource.kind === "loading" && (
           <p role="status">発行状態を確認しています。</p>
         )}
@@ -101,7 +104,9 @@ export function AttendanceQrPanel({ employee, resetAccount }: Props) {
                   type="button"
                   onClick={() => openQrForDemo(current.url, "pending")}
                 >
-                  ブラウザーで架空の新入社員としてQRを開く
+                  {publicDemo
+                    ? "ブラウザーで架空の新入社員としてQRを開く"
+                    : "このPCで架空の新入社員としてQRを開く"}
                 </button>
                 <div className="permission-actions">
                   <QrImageDownload
@@ -199,12 +204,6 @@ export function AttendanceQrPanel({ employee, resetAccount }: Props) {
       </div>
     </section>
   );
-}
-
-function openQrForDemo(url: string, employee: string) {
-  const target = new URL(url);
-  target.searchParams.set("demo", employee);
-  window.open(target.href, "_blank", "noopener,noreferrer");
 }
 
 const outcomeLabels = {

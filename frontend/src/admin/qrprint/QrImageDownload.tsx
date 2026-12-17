@@ -31,7 +31,12 @@ export function QrImageDownload({
     setBusy(true);
     setError(undefined);
     try {
-      const qr = await readCurrentQr(path, employee, controller.signal);
+      const qr = await readCurrentQr(
+        "image",
+        path,
+        employee,
+        controller.signal,
+      );
       if (qr.revision !== revision) throw new ApiError("qr_state_changed");
       if (!controller.signal.aborted)
         downloadImage(qr.image, prefix + qr.revision + ".png");

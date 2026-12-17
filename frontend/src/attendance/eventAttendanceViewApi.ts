@@ -19,6 +19,7 @@ export interface EventOccurrence {
   name: string;
   startDate: string;
   endDate: string;
+  todayAttendeeCount: number;
 }
 
 export interface EventSeriesSummary {
@@ -39,4 +40,11 @@ export interface EventCatalog {
 export interface EventDay {
   date: string;
   event: DailyEvent;
+}
+
+export interface EventSelectionState {
+  seriesId?: string;
+  occurrenceId?: string;
+  date?: string;
+  order?: string;
 }

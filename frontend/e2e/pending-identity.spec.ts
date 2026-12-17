@@ -11,9 +11,7 @@ test("QR-first ZAC-pending identity keeps its check-in history after organizatio
   await expect(page.locator(".notice-success")).toContainText(
     "出社を記録しました",
   );
-  await expect(page.locator(".notice-quiet[role='status']")).toContainText(
-    "ZAC連携待ちです",
-  );
+  await expect(page.getByText(/ZAC連携待ちです/)).toBeVisible();
   const firstPunch = await page
     .locator(".notice-success time")
     .getAttribute("datetime");

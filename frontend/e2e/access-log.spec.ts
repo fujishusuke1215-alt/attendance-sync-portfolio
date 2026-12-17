@@ -1,4 +1,6 @@
+import { gate } from "./gate";
 import { Buffer } from "node:buffer";
+import type { Locator, Page } from "@playwright/test";
 import {
   expect,
   test,
@@ -25,6 +27,55 @@ const sampleCsv = [
   "2099/06/20 08:00,入室,DEMO-CARD-C-1",
 ].join("\r\n");
 
+const imports = "/api/v1/admin/access-log-imports";
+const reconcile = "/api/v1/access-log-reconciliation";
+const upload = {
+  name: "fictional-access.csv",
+  mimeType: "text/csv",
+  buffer: Buffer.from(sampleCsv, "utf8"),
+};
+
+async function prepareAccessLogs(page: Page) {
+  await page.goto(normalLink);
+  await page
+    .getByRole("button", { name: "閲覧範囲付き管理者", exact: true })
+    .click();
+  await expect(page.locator(".identity strong")).toHaveText(
+    "閲覧範囲付き管理者",
+  );
+  const seeded = await page.request.post(imports, {
+    headers: {
+      Origin: origin,
+      "X-Demo-Employee": "scoped-admin",
+      "Content-Type": "text/csv",
+    },
+    data: sampleCsv,
+  });
+  expect(seeded.ok()).toBe(true);
+}
+
+async function expectReadableFilter(filter: Locator) {
+  const colors = await filter.evaluate((button) => {
+    const style = getComputedStyle(button);
+    return { background: style.backgroundColor, text: style.color };
+  });
+  expect.soft(colors.background).not.toBe("rgba(0, 0, 0, 0)");
+  expect.soft(colors.background).not.toBe(colors.text);
+  function luminance(rgb: string) {
+    const [red, green, blue] = (rgb.match(/\d+/g) ?? []).map((channel) => {
+      const value = Number(channel) / 255;
+      return value <= 0.04045
+        ? value / 12.92
+        : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  }
+  const [dark, light] = [colors.background, colors.text]
+    .map(luminance)
+    .sort((a, b) => a - b);
+  expect.soft((light + 0.05) / (dark + 0.05)).toBeGreaterThanOrEqual(4.5);
+}
+
 test("administrator imports fictional CSV while reconciliation stays inside the assigned scope", async ({
   page,
 }) => {
@@ -41,11 +92,7 @@ test("administrator imports fictional CSV while reconciliation stays inside the 
   await page.getByRole("button", { name: "管理者", exact: true }).click();
   await page.getByRole("button", { name: "入館照合", exact: true }).click();
   await expect(page.getByText(/照合結果を閲覧するには/)).toBeVisible();
-  await page.getByLabel("入館履歴CSV").setInputFiles({
-    name: "fictional-access.csv",
-    mimeType: "text/csv",
-    buffer: Buffer.from(sampleCsv, "utf8"),
-  });
+  await page.getByLabel("入館履歴CSV").setInputFiles(upload);
   await page.getByRole("button", { name: "CSVを取り込む" }).click();
   const history = page.getByRole("list", { name: "入館CSVの取込履歴" });
   await expect(history).toContainText("2099-06-11 ～ 2099-06-20");
@@ -89,6 +136,22 @@ test("administrator imports fictional CSV while reconciliation stays inside the 
   ).toHaveCount(0);
   await expect(results).not.toContainText("UNKNOWN-DEMO-CARD");
   await expect(results).not.toContainText("未解決カード");
+  const all = page.getByRole("button", { name: /すべて（/ });
+  const mismatches = page.getByRole("button", { name: /ズレのみ（/ });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  for (const filter of [all, mismatches]) {
+    if (filter === mismatches)
+      await page.setViewportSize({ width: 390, height: 844 });
+    await filter.click();
+    await expect(filter).toHaveAttribute("aria-pressed", "true");
+    await filter.hover();
+    await expectReadableFilter(filter);
+    await page.mouse.move(0, 0);
+    await filter.focus();
+    await expectReadableFilter(filter);
+  }
+  await expect(employeeCRows).toHaveCount(1);
+  await expect(employeeCRows).toContainText("入館記録あり・打刻なし");
   await expect(page.getByRole("heading", { name: "取込履歴" })).toHaveCount(0);
   await expect(page.getByLabel("入館履歴CSV")).toHaveCount(0);
 
@@ -156,4 +219,227 @@ test("administrator imports fictional CSV while reconciliation stays inside the 
       )
     ).status(),
   ).toBe(404);
+});
+
+test("a late import history cannot replace a manual range and revoked access clears previous reconciliation rows", async ({
+  page,
+}) => {
+  await prepareAccessLogs(page);
+  const held = gate();
+  const started = gate();
+  await page.route(
+    "**" + imports,
+    async (route) => {
+      const response = await route.fetch();
+      started.release();
+      await held.wait;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  const from = page.getByLabel("照合開始日");
+  const to = page.getByLabel("照合終了日");
+  const results = page.getByRole("region", { name: "打刻と入館の照合結果" });
+  try {
+    await page.getByRole("button", { name: "入館照合", exact: true }).click();
+    await started.wait;
+    await from.fill("2099-06-18");
+    await to.fill("2099-06-18");
+    await page.getByRole("button", { name: "照合する" }).click();
+    await expect(results.getByText("社員D", { exact: true })).toBeVisible();
+  } finally {
+    held.release();
+  }
+  await expect(
+    page.getByRole("list", { name: "入館CSVの取込履歴" }),
+  ).toContainText("2099-06-11 ～ 2099-06-20");
+  await expect.soft(from).toHaveValue("2099-06-18");
+  await expect.soft(to).toHaveValue("2099-06-18");
+  await expect(results.getByText("社員D", { exact: true })).toBeVisible();
+  await page.route(
+    (url) => url.pathname === reconcile,
+    async (route) => {
+      await route.fulfill({
+        status: 403,
+        json: { code: "access_scope_required" },
+      });
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "照合する" }).click();
+  await expect(page.getByRole("alert")).toContainText("閲覧範囲がありません");
+  await expect(results).toHaveCount(0);
+  await expect(page.getByText("社員D", { exact: true })).toHaveCount(0);
+});
+
+test("a delayed reconciliation cannot overwrite the rows after an import replaces the same period", async ({
+  page,
+}) => {
+  await prepareAccessLogs(page);
+  const started = gate();
+  const held = gate();
+  const finished = gate();
+  await page.route(
+    (url) => url.pathname === reconcile,
+    async (route) => {
+      const response = await route.fetch();
+      started.release();
+      await held.wait;
+      try {
+        await route.fulfill({ response });
+      } finally {
+        finished.release();
+      }
+    },
+    { times: 1 },
+  );
+  const results = page.getByRole("region", { name: "打刻と入館の照合結果" });
+  try {
+    await page.getByRole("button", { name: "入館照合", exact: true }).click();
+    await started.wait;
+    await page.getByLabel("入館履歴CSV").setInputFiles({
+      ...upload,
+      buffer: Buffer.from(sampleCsv.replace("10:01", "10:11"), "utf8"),
+    });
+    await page.getByRole("button", { name: "CSVを取り込む" }).click();
+    await expect(results).toContainText("10:11:00");
+  } finally {
+    held.release();
+  }
+  await finished.wait;
+  await page.getByRole("button", { name: /すべて（/ }).click();
+  await expect(results).toContainText("10:11:00");
+  await expect(results).not.toContainText("10:01:00");
+});
+
+test("a failed history reload after a successful replacement never shows two active imports", async ({
+  page,
+}) => {
+  await prepareAccessLogs(page);
+  await page.getByRole("button", { name: "入館照合", exact: true }).click();
+  const history = page.getByRole("list", { name: "入館CSVの取込履歴" });
+  await expect(history.getByText("有効", { exact: true })).toHaveCount(1);
+  const started = gate();
+  const held = gate();
+  await page.route("**" + imports, async (route) => {
+    if (route.request().method() === "POST") {
+      started.release();
+      await held.wait;
+      return route.continue();
+    }
+    await route.abort("failed");
+  });
+  const file = page.getByLabel("入館履歴CSV");
+  await file.setInputFiles(upload);
+  try {
+    await page.getByRole("button", { name: "CSVを取り込む" }).click();
+    await started.wait;
+    await expect.soft(file).toBeDisabled();
+  } finally {
+    held.release();
+  }
+  const alert = page
+    .getByRole("alert")
+    .filter({ hasText: "接続を確認できません" });
+  await expect(alert).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ hasText: "CSVを取り込みました" }),
+  ).toBeVisible();
+  await expect(history).toHaveCount(0);
+  await expect
+    .soft(history.getByText("有効", { exact: true }).nth(1))
+    .toHaveCount(0);
+  await expect(
+    page.getByText("まだ入館CSVの取込履歴はありません。"),
+  ).toHaveCount(0);
+  await page.unroute("**" + imports);
+  await alert.getByRole("button", { name: "もう一度試す" }).click();
+  await expect(history.getByText("有効", { exact: true })).toHaveCount(1);
+  await expect(history.getByText("置き換え済み", { exact: true })).toHaveCount(
+    1,
+  );
+  await expect(file).toBeEnabled();
+});
+
+test("invalid reconciliation dates explain the required correction and allow exactly 62 days", async ({
+  page,
+}) => {
+  await prepareAccessLogs(page);
+  await page.getByRole("button", { name: "入館照合", exact: true }).click();
+  const results = page.getByRole("region", { name: "打刻と入館の照合結果" });
+  await expect(results).toContainText("社員D");
+  let requests = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === reconcile) requests++;
+  });
+  const from = page.getByLabel("照合開始日");
+  const to = page.getByLabel("照合終了日");
+  const submit = page.getByRole("button", { name: "照合する" });
+  await from.fill("2099-05-01");
+  for (const [end, message] of [
+    ["", "開始日と終了日を入力してください。"],
+    ["2099-04-30", "開始日は終了日以前にしてください。"],
+    ["2099-07-02", "照合できる期間は最大62日です。"],
+  ]) {
+    await to.fill(end);
+    await submit.click();
+    await expect.soft(page.getByRole("alert")).toContainText(message);
+    await expect(results).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "もう一度試す" }),
+    ).toHaveCount(0);
+  }
+  expect(requests).toBe(0);
+  await to.fill("2099-07-01");
+  const accepted = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === reconcile,
+  );
+  await submit.click();
+  expect((await accepted).status()).toBe(200);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(results).toContainText("社員D");
+  expect(requests).toBe(1);
+});
+
+test("a lost import response invalidates the old comparison and reloads history without another upload", async ({
+  page,
+}) => {
+  await prepareAccessLogs(page);
+  await page.getByRole("button", { name: "入館照合", exact: true }).click();
+  const history = page.getByRole("list", { name: "入館CSVの取込履歴" });
+  const results = page.getByRole("region", { name: "打刻と入館の照合結果" });
+  await expect(results).toContainText("10:01:00");
+  let posts = 0;
+  await page.route("**" + imports, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    posts++;
+    const accepted = await route.fetch();
+    expect(accepted.ok()).toBeTruthy();
+    await route.abort("failed");
+  });
+  await page.getByLabel("入館履歴CSV").setInputFiles({
+    ...upload,
+    buffer: Buffer.from(sampleCsv.replace("10:01", "10:11"), "utf8"),
+  });
+  const submit = page.getByRole("button", { name: "CSVを取り込む" });
+  await submit.click();
+  const alert = page
+    .getByRole("alert")
+    .filter({ hasText: "取込結果を確認できません" });
+  await expect(alert).toBeVisible();
+  await expect(results).toHaveCount(0);
+  await expect(submit).toBeDisabled();
+  await expect(history.getByText("有効", { exact: true })).toHaveCount(1);
+  await expect(history.getByText("置き換え済み", { exact: true })).toHaveCount(
+    1,
+  );
+  const read = page.waitForResponse(
+    (r) => r.url().endsWith(imports) && r.request().method() === "GET",
+  );
+  await page.getByRole("button", { name: "取込履歴を更新" }).click();
+  expect((await read).ok()).toBeTruthy();
+  await page.getByRole("button", { name: "照合する" }).click();
+  await expect(results).toContainText("10:11:00");
+  await expect(results).not.toContainText("10:01:00");
+  expect(posts).toBe(1);
 });

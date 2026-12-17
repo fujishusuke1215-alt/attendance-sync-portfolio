@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { dateLabel } from "../calendar";
 import { Failure } from "../Failure";
 import type { Employee } from "../identity/demoAccounts";
@@ -11,6 +10,7 @@ import {
   type EventDay,
   type EventOccurrence,
   type EventSeries,
+  type EventSelectionState,
 } from "./eventAttendanceViewApi";
 
 type Viewer = {
@@ -23,7 +23,12 @@ export function EventAttendancePanel({
   employee,
   resetAccount,
   onAccessDenied,
-}: Viewer) {
+  selection,
+  onSelectionChange,
+}: Viewer & {
+  selection: EventSelectionState;
+  onSelectionChange: (selection: EventSelectionState) => void;
+}) {
   const { resource, retry } = useResource<EventCatalog>(
     eventAttendanceViewPath + "/series",
     employee,
@@ -53,6 +58,8 @@ export function EventAttendancePanel({
             employee={employee}
             resetAccount={resetAccount}
             onAccessDenied={onAccessDenied}
+            selection={selection}
+            onSelectionChange={onSelectionChange}
           />
         ) : (
           <p className="empty-history">イベントシリーズはまだありません。</p>
@@ -66,10 +73,32 @@ function EventSelection({
   employee,
   resetAccount,
   onAccessDenied,
-}: Viewer & { catalog: EventCatalog }) {
+  selection,
+  onSelectionChange,
+}: Viewer & {
+  catalog: EventCatalog;
+  selection: EventSelectionState;
+  onSelectionChange: (selection: EventSelectionState) => void;
+}) {
   const choices = [...catalog.series, ...catalog.hiddenSeries];
-  const [seriesId, setSeriesId] = useState(choices[0].id);
-  const [order, setOrder] = useState("newest");
+  const recommended = catalog.series
+    .flatMap((series) =>
+      series.occurrences
+        .filter(
+          (entry) =>
+            entry.startDate <= catalog.today && catalog.today <= entry.endDate,
+        )
+        .map((entry) => ({ seriesId: series.id, occurrence: entry })),
+    )
+    .sort(
+      (a, b) =>
+        b.occurrence.todayAttendeeCount - a.occurrence.todayAttendeeCount,
+    )[0];
+  const seriesId = selection.seriesId ?? recommended?.seriesId ?? choices[0].id;
+  const preferredOccurrence = selection.seriesId
+    ? selection.occurrenceId
+    : recommended?.occurrence.id;
+  const order = selection.order ?? "newest";
   const selected = choices.find((entry) => entry.id === seriesId) ?? choices[0];
   const series = catalog.series.find((entry) => entry.id === selected.id);
 
@@ -80,7 +109,9 @@ function EventSelection({
           シリーズ
           <select
             value={selected.id}
-            onChange={(event) => setSeriesId(event.target.value)}
+            onChange={(event) => {
+              onSelectionChange({ seriesId: event.target.value, order });
+            }}
           >
             {catalog.series.map((entry) => (
               <option key={entry.id} value={entry.id}>
@@ -103,7 +134,9 @@ function EventSelection({
             開催回の並べ替え
             <select
               value={order}
-              onChange={(event) => setOrder(event.target.value)}
+              onChange={(event) =>
+                onSelectionChange({ ...selection, order: event.target.value })
+              }
             >
               <option value="newest">開催日が新しい順</option>
               <option value="oldest">開催日が古い順</option>
@@ -129,6 +162,14 @@ function EventSelection({
           series={series}
           order={order}
           today={catalog.today}
+          preferredOccurrence={preferredOccurrence}
+          selection={selection}
+          onSelectionChange={(next) =>
+            onSelectionChange({
+              ...next,
+              seriesId: selected.id,
+            })
+          }
           employee={employee}
           resetAccount={resetAccount}
           onAccessDenied={onAccessDenied}
@@ -144,15 +185,29 @@ function OccurrenceSelection({
   series,
   order,
   today,
+  preferredOccurrence,
+  selection,
+  onSelectionChange,
   employee,
   resetAccount,
   onAccessDenied,
-}: Viewer & { series: EventSeries; order: string; today: string }) {
+}: Viewer & {
+  series: EventSeries;
+  order: string;
+  today: string;
+  preferredOccurrence?: string;
+  selection: EventSelectionState;
+  onSelectionChange: (selection: EventSelectionState) => void;
+}) {
   // The catalog is already in chronological order with stable ordering for ties.
   const newestFirst = [...series.occurrences].sort((a, b) =>
     b.startDate.localeCompare(a.startDate),
   );
-  const [occurrenceId, setOccurrenceId] = useState(newestFirst[0].id);
+  const activeToday = series.occurrences.find(
+    (entry) => entry.startDate <= today && today <= entry.endDate,
+  );
+  const occurrenceId =
+    preferredOccurrence ?? activeToday?.id ?? newestFirst[0].id;
   const occurrences = order === "oldest" ? series.occurrences : newestFirst;
   const occurrence =
     occurrences.find((entry) => entry.id === occurrenceId) ?? occurrences[0];
@@ -164,7 +219,13 @@ function OccurrenceSelection({
           開催回
           <select
             value={occurrence.id}
-            onChange={(event) => setOccurrenceId(event.target.value)}
+            onChange={(event) =>
+              onSelectionChange({
+                ...selection,
+                occurrenceId: event.target.value,
+                date: undefined,
+              })
+            }
           >
             {occurrences.map((entry) => (
               <option key={entry.id} value={entry.id}>
@@ -183,6 +244,14 @@ function OccurrenceSelection({
           key={occurrence.id}
           occurrence={occurrence}
           today={today}
+          date={selection.date}
+          onDateChange={(date) =>
+            onSelectionChange({
+              ...selection,
+              occurrenceId: occurrence.id,
+              date,
+            })
+          }
           employee={employee}
           resetAccount={resetAccount}
           onAccessDenied={onAccessDenied}
@@ -199,12 +268,19 @@ function OccurrenceSelection({
 function OccurrenceDay({
   occurrence,
   today,
+  date: selectedDate,
+  onDateChange,
   employee,
   resetAccount,
   onAccessDenied,
-}: Viewer & { occurrence: EventOccurrence; today: string }) {
+}: Viewer & {
+  occurrence: EventOccurrence;
+  today: string;
+  date?: string;
+  onDateChange: (date: string) => void;
+}) {
   const lastDay = today < occurrence.endDate ? today : occurrence.endDate;
-  const [date, setDate] = useState(lastDay);
+  const date = selectedDate ?? lastDay;
 
   return (
     <>
@@ -216,7 +292,7 @@ function OccurrenceDay({
             min={occurrence.startDate}
             max={lastDay}
             value={date}
-            onChange={(event) => setDate(event.target.value)}
+            onChange={(event) => onDateChange(event.target.value)}
           />
         </label>
       </div>

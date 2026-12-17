@@ -1,5 +1,7 @@
+import { announceBrowserSessionChange } from "../identity/sessionChanges";
 import { useCallback, useRef, useState } from "react";
 import { employeeApi, errorCode, post } from "../api";
+import { tokyoDate } from "../calendar";
 import type { Employee } from "../identity/demoAccounts";
 import { checkInsPath, type CheckIn } from "./checkInApi";
 import { eventAttendancePath, type EventReceipt } from "./eventAttendanceApi";
@@ -29,6 +31,7 @@ const qrPattern = /^[A-Za-z0-9_-]{22}$/;
 const retryableCodes = new Set([
   "connection",
   "service_unavailable",
+  "demo_unavailable",
   "database_unavailable",
 ]);
 
@@ -42,6 +45,7 @@ export function useQrCheckIn(
         token: string;
         employee: Employee;
         sending: boolean;
+        attemptedOn?: string;
       })
     | null
   >(null);
@@ -59,6 +63,22 @@ export function useQrCheckIn(
   const send = useCallback(async (signal: AbortSignal) => {
     const submission = attempt.current;
     if (!submission || submission.sending || signal.aborted) return;
+    // A retry is not a fresh scan. Only the server can choose the actual receipt time.
+    const today = tokyoDate();
+    if (submission.attemptedOn && submission.attemptedOn !== today) {
+      attempt.current = null;
+      setFeedback({
+        scope: submission.scope,
+        kind: "error",
+        code:
+          submission.scope === "office"
+            ? "office_retry_expired"
+            : "event_retry_expired",
+        canRetry: false,
+      });
+      return;
+    }
+    submission.attemptedOn = today;
     submission.sending = true;
     setFeedback({ kind: "sending", scope: submission.scope });
 
@@ -95,12 +115,14 @@ export function useQrCheckIn(
             signal: controller.signal,
           },
         );
-        if (isCurrent())
+        if (isCurrent()) {
+          announceBrowserSessionChange("office");
           setFeedback({
             scope: "office",
             kind: response.status === 201 ? "created" : "existing",
             record: response.value,
           });
+        }
       }
     } catch (error) {
       const code = errorCode(error);
@@ -161,11 +183,11 @@ export function useQrCheckIn(
     replaceLocation(window.location.href, { checkInEmployee: employee });
   }
 
-  function clear() {
+  const clear = useCallback(() => {
     if (pending.current) consume();
     attempt.current = null;
     setFeedback(undefined);
-  }
+  }, [consume]);
 
   return { pendingScope, feedback, start, expectEmployee, clear, send };
 }

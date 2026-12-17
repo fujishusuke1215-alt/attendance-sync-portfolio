@@ -102,18 +102,21 @@ export function QrBackgrounds({
   limits,
   selected,
   select,
+  busy,
+  setBusy,
 }: {
   employee: Employee;
   resetAccount: () => void;
   limits: PrintLimits;
   selected: string | null;
-  select: (id: string | null) => void;
+  select: (id: string | null, previousId: string | null) => void;
+  busy: boolean;
+  setBusy: (value: boolean) => void;
 }) {
   const { resource, retry } = useResource<Background[]>(path, employee);
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File>();
   const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState("");
   const [confirm, setConfirm] = useState<Background>();
@@ -166,7 +169,7 @@ export function QrBackgrounds({
           method: "DELETE",
         },
       );
-      if (selected === image.id) select(null);
+      select(null, image.id);
       setNotice("背景画像を削除しました。");
       retry();
     } catch (cause) {
@@ -228,7 +231,7 @@ export function QrBackgrounds({
           使用する背景
           <select
             value={selected ?? ""}
-            onChange={(e) => select(e.target.value || null)}
+            onChange={(e) => select(e.target.value || null, selected)}
           >
             <option value="">背景なし</option>
             {selected && missingSelection && (

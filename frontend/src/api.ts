@@ -1,10 +1,10 @@
 import type { Employee } from "./identity/demoAccounts";
-import QRCode from "qrcode";
 
 export class ApiError extends Error {
   constructor(
     readonly code: string,
     readonly details?: unknown,
+    readonly status?: number,
   ) {
     super(code);
   }
@@ -27,6 +27,7 @@ async function request(
     throw new ApiError(
       typeof value?.code === "string" ? value.code : "unexpected",
       value,
+      response.status,
     );
   }
   return response;
@@ -37,54 +38,7 @@ export async function api<T>(
   options: RequestInit = {},
 ): Promise<{ value: T; status: number }> {
   const response = await request(path, options);
-  const value = (await response.json()) as T;
-  return {
-    value: (await addQrPresentation(path, value)) as T,
-    status: response.status,
-  };
-}
-
-async function addQrPresentation(path: string, value: unknown) {
-  const state = value as {
-    current?: {
-      revision: string;
-      issuedAt: string;
-      token?: string;
-      image?: string;
-    } | null;
-  } | null;
-  const current = state?.current;
-  if (!current?.token || current.image) return value;
-
-  const occurrence = path.match(
-    /^\/api\/v1\/admin\/event-occurrences\/([0-9a-f-]{36})\/qr$/i,
-  );
-  const link = new URL(
-    occurrence ? "/qr-event" : "/qr-check-in",
-    window.location.origin,
-  );
-  const values = new URLSearchParams({ qr: current.token });
-  if (occurrence) values.set("occurrence", occurrence[1]);
-  link.hash = values.toString();
-  const qr = QRCode.create(link.href, { errorCorrectionLevel: "M" }).modules;
-  const image = await QRCode.toDataURL(link.href, {
-    width: 540,
-    margin: 4,
-    errorCorrectionLevel: "M",
-  });
-  return {
-    ...state,
-    current: {
-      revision: current.revision,
-      issuedAt: current.issuedAt,
-      url: link.href,
-      image,
-      grid: {
-        size: qr.size,
-        cells: Array.from(qr.data, (cell) => (cell ? "1" : "0")).join(""),
-      },
-    },
-  };
+  return { value: (await response.json()) as T, status: response.status };
 }
 
 export function post(body: object): RequestInit {
@@ -93,6 +47,18 @@ export function post(body: object): RequestInit {
 
 export function errorCode(error: unknown): string {
   return error instanceof ApiError ? error.code : "connection";
+}
+
+// A missing or unusable reply does not establish whether a write committed.
+export function isWriteUnconfirmed(code: string) {
+  return [
+    "connection",
+    "unexpected",
+    "database_unavailable",
+    "storage_error",
+    "demo_unavailable",
+    "service_unavailable",
+  ].includes(code);
 }
 
 export function employeeApi<T>(

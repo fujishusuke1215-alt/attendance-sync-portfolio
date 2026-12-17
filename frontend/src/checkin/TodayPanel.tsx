@@ -7,12 +7,14 @@ import type { CheckInFeedback } from "./useQrCheckIn";
 
 export function TodayPanel({
   employee,
+  publicDemo,
   feedback,
   stamp,
   resetAccount,
   retryPunch,
 }: {
   employee: Employee;
+  publicDemo: boolean;
   feedback?: CheckInFeedback;
   stamp: string;
   resetAccount: () => void;
@@ -30,6 +32,7 @@ export function TodayPanel({
       <TodayCard
         key={stamp}
         primary={!feedback}
+        publicDemo={publicDemo}
         employee={employee}
         resetAccount={resetAccount}
       />
@@ -82,10 +85,12 @@ function PunchStatus({
 function TodayCard({
   primary,
   employee,
+  publicDemo,
   resetAccount,
 }: {
   primary: boolean;
   employee: Employee;
+  publicDemo: boolean;
   resetAccount: () => void;
 }) {
   const { resource, retry } = useResource<Today>(
@@ -121,7 +126,11 @@ function TodayCard({
           ) : (
             <div className="clock-reading">
               <span className="tag tag-quiet">未打刻</span>
-              <p>掲示QRをスマートフォンの標準カメラで読み取ってください。</p>
+              <p>
+                {publicDemo
+                  ? "打刻を試すには、入口へ戻り「新入社員として出社を記録」を選びます。"
+                  : "掲示QRをスマートフォンの標準カメラで読み取ってください。"}
+              </p>
             </div>
           )}
         </>

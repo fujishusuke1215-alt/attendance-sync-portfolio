@@ -1,5 +1,7 @@
+import { gate } from "./gate";
 import type { Page, Request } from "@playwright/test";
 import {
+  chooseDemoAccount,
   expect,
   test,
   origin,
@@ -9,6 +11,7 @@ import {
   select,
   resultTime,
   runDisposableSql,
+  queryDisposableSql,
 } from "./support";
 
 function isPunch(request: Request) {
@@ -27,14 +30,6 @@ function countPunches(page: Page) {
 
 function punchFeedback(page: Page) {
   return page.locator(".punch-card");
-}
-
-function gate() {
-  let release!: () => void;
-  const wait = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  return { wait, release };
 }
 
 test("a new identity does not inherit a stale employee email before snapshot linking", async ({
@@ -167,7 +162,7 @@ test("QR resumes after login, rescans return the original time, and histories st
   expect(count()).toBe(2);
 
   await page.getByRole("button", { name: "社員を切り替える" }).click();
-  await select(page, "B").click();
+  await chooseDemoAccount(page, "社員B");
   await expect(page.getByText("未打刻", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "月別履歴" }).click();
   await expect(page.getByText("この月の打刻はありません。")).toBeVisible();
@@ -188,7 +183,7 @@ test("QR resumes after login, rescans return the original time, and histories st
   );
 
   await page.getByRole("button", { name: "社員を切り替える" }).click();
-  await select(page, "A").click();
+  await chooseDemoAccount(page, "社員A");
   await page.getByRole("button", { name: "月別履歴" }).click();
   await expect(page.locator(".records time")).toHaveAttribute(
     "datetime",
@@ -204,7 +199,7 @@ test("ordinary sign-in and reading today or history issue no check-in", async ({
 }) => {
   const count = countPunches(page);
   await page.goto(normalLink + "&qr=" + activeQr.token);
-  await select(page, "A").click();
+  await chooseDemoAccount(page, "社員A");
   await expect(page.getByRole("heading", { name: "今日の出社" })).toBeVisible();
   await page.getByRole("button", { name: "月別履歴" }).click();
   await expect(page.getByText("この月の打刻はありません。")).toBeVisible();
@@ -220,7 +215,7 @@ test("malformed and invalid QR show recovery instructions", async ({
 }) => {
   const count = countPunches(page);
   await page.goto(qrLink("bad"));
-  await select(page, "A").click();
+  await chooseDemoAccount(page, "社員A");
   await expect(punchFeedback(page).getByRole("alert")).toContainText(
     "QRの形式が正しくありません",
   );
@@ -246,7 +241,7 @@ test("a lost check-in response can be retried for the original employee", async 
   activeQr,
 }) => {
   await page.goto(normalLink);
-  await select(page, "A").click();
+  await chooseDemoAccount(page, "社員A");
   await expect(page.getByText("未打刻", { exact: true })).toBeVisible();
 
   let original: string | undefined;
@@ -274,6 +269,54 @@ test("a lost check-in response can be retried for the original employee", async 
   await expect(resultTime(page)).toHaveAttribute("datetime", original!);
 });
 
+test("skip link preserves a pending QR and a retry after JST midnight cannot record another day", async ({
+  page,
+  activeQr,
+}) => {
+  await page.clock.setFixedTime(new Date("2026-12-31T14:59:59Z"));
+  await page.goto(activeQr.link);
+  const chooser = page.locator("details.demo-account-list");
+  await expect(chooser).toBeVisible();
+  await page.getByRole("link", { name: "本文へスキップ" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("main")).toBeFocused();
+  expect(new URL(page.url()).pathname).toBe("/qr-check-in");
+  const fragment = new URLSearchParams(new URL(page.url()).hash.slice(1));
+  expect(fragment.get("qr") === activeQr.token).toBeTruthy();
+  expect(fragment.has("access")).toBe(false);
+
+  const count = countPunches(page);
+  await page.route(
+    "**" + checkIns,
+    async (route) => {
+      const response = await route.fetch();
+      expect(response.status()).toBe(201);
+      await route.abort("failed");
+    },
+    { times: 1 },
+  );
+  await chooseDemoAccount(page, "社員A");
+  await expect(punchFeedback(page).getByRole("alert")).toContainText(
+    "接続を確認できません",
+  );
+  await page.clock.setFixedTime(new Date("2026-12-31T15:00:00Z"));
+  await punchFeedback(page)
+    .getByRole("button", { name: "もう一度試す" })
+    .click();
+  await expect(punchFeedback(page).getByRole("alert")).toContainText(
+    "日本時間の日付が変わりました",
+  );
+  await expect(punchFeedback(page).getByRole("alert")).toContainText(
+    "月別履歴",
+  );
+  expect(count()).toBe(1);
+  await page.goto(activeQr.link);
+  await expect(
+    punchFeedback(page).getByText("今日は打刻済みです"),
+  ).toBeVisible();
+  expect(count()).toBe(2);
+});
+
 test("reloading while a submission is in flight does not send it again", async ({
   page,
   activeQr,
@@ -293,7 +336,7 @@ test("reloading while a submission is in flight does not send it again", async (
 
   try {
     await page.goto(activeQr.link);
-    await select(page, "A").click();
+    await chooseDemoAccount(page, "社員A");
     await waiting.wait;
     await expect(punchFeedback(page)).toContainText("出社を記録しています");
     await expect(page).toHaveURL(origin + "/");
@@ -317,7 +360,7 @@ async function dropLoginResponse(page: Page, link: string) {
     },
     { times: 1 },
   );
-  await select(page, "A").click();
+  await chooseDemoAccount(page, "社員A");
   await expect(page.getByRole("alert")).toContainText("接続を確認できません");
 }
 
@@ -343,15 +386,13 @@ test("a pending QR cannot resume for a different employee after reload", async (
   const other = await context.newPage();
   await other.goto(normalLink);
   await other.getByRole("button", { name: "社員を切り替える" }).click();
-  await select(other, "B").click();
+  await chooseDemoAccount(other, "社員B");
   await expect(other.locator(".identity strong")).toHaveText("社員B");
 
   await page.reload();
-  await expect(punchFeedback(page).getByRole("alert")).toContainText(
-    "疑似ログインを確認できません",
-  );
+  await expect(page.locator(".identity strong")).toHaveText("社員B");
   expect(count()).toBe(0);
-  await expect(page).toHaveURL(origin + "/");
+  await expect(page).toHaveURL(origin + "/demo/start");
 });
 
 test("a tab cannot submit or read as a different employee after a session switch", async ({
@@ -366,34 +407,36 @@ test("a tab cannot submit or read as a different employee after a session switch
     async (route) => {
       waiting.release();
       await held.wait;
-      await route.continue();
+      try {
+        await route.continue();
+      } catch {
+        // A shared-session change returns this tab to the entry page and can
+        // cancel the in-flight request before it reaches the API.
+      }
     },
     { times: 1 },
   );
 
   try {
-    const rejected = page.waitForResponse((response) =>
-      isPunch(response.request()),
-    );
     await page.goto(activeQr.link);
-    await select(page, "A").click();
+    await chooseDemoAccount(page, "社員A");
     await waiting.wait;
     const other = await context.newPage();
     await other.goto(normalLink);
     await other.getByRole("button", { name: "社員を切り替える" }).click();
-    await select(other, "B").click();
+    await chooseDemoAccount(other, "社員B");
     await expect(other.locator(".identity strong")).toHaveText("社員B");
     held.release();
 
-    expect((await rejected).status()).toBe(401);
-    await expect(punchFeedback(page).getByRole("alert")).toContainText(
-      "疑似ログインを確認できません",
-    );
-    await page.getByRole("button", { name: "月別履歴" }).click();
-    await expect(page.getByRole("alert")).toContainText(
-      "疑似ログインを確認できません",
-    );
-    await expect(page.locator(".records")).toHaveCount(0);
+    await expect(page).toHaveURL(origin + "/demo/start");
+    const staleIdentity = await page.request.post(origin + checkIns, {
+      headers: { Origin: origin, "X-Demo-Employee": "a" },
+      data: { qrToken: activeQr.token },
+    });
+    expect(staleIdentity.status()).toBe(401);
+    expect(
+      queryDisposableSql("SELECT count(*) FROM attendance_check_ins"),
+    ).toBe("0");
   } finally {
     held.release();
   }
@@ -405,7 +448,7 @@ test("small and desktop viewports fit without horizontal overflow", async ({
 }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto(activeQr.link);
-  await select(page, "A").click();
+  await chooseDemoAccount(page, "社員A");
   await expect(punchFeedback(page)).toBeVisible();
   await page.getByRole("button", { name: "月別履歴" }).click();
   await expect(page.getByRole("heading", { name: "月別履歴" })).toBeVisible();

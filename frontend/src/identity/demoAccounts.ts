@@ -45,7 +45,7 @@ export const employees = {
   pending: {
     name: "架空の新入社員",
     initials: "新",
-    description: "Entra ID認証済み・ZAC連携待ち",
+    description: "初回打刻と名簿同期を体験",
   },
 };
 

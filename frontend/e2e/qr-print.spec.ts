@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import jsQR from "jsqr";
 import type { Locator, Page } from "@playwright/test";
+import { createPrintableQr } from "../src/admin/qrprint/qrPresentation.mjs";
 import { tokyoDate } from "../src/calendar";
 import {
   attendanceQr,
@@ -351,11 +352,35 @@ test("the event poster identifies the occurrence and the saved paper PNG decodes
   await button(page, "印刷デザインを閉じる").click();
   await button(page, "印刷デザインを開く").click();
   await expect(editor.getByLabel("用紙")).toHaveValue("B5 横");
+  const guidance = editor.getByLabel("案内文");
+  await guidance.fill("発行前に編集中の案内文");
   await button(page, "イベントQRを初回発行").click();
   await expect(page.getByAltText("架空の講座の掲示用イベントQR")).toBeVisible();
+  await expect(button(page, "このPCで社員Aとして受付する")).toBeVisible();
+  await expect(button(page, "ブラウザーで社員Aとして受付する")).toHaveCount(0);
+  const eventQr = page.getByRole("region", { name: "開催回の掲示用QR" });
+  await expect(eventQr).toContainText("先にPCの接続用QR");
+  await expect(eventQr).not.toContainText("別のデモ領域");
   await expect(editor.getByText("プレビューのQR 発行番号 1")).toBeVisible();
   await expect(editor.getByLabel("見出し")).toHaveValue("講座の受付");
   await expect(editor.getByLabel("使用する背景")).toHaveValue(background);
+  await expect.soft(guidance).toHaveValue("発行前に編集中の案内文");
+  await guidance.fill("状態確認後も保持する変更");
+  await button(page, "発行状態を確認").click();
+  await expect(page.getByAltText("架空の講座の掲示用イベントQR")).toBeVisible();
+  await expect(guidance).toHaveValue("状態確認後も保持する変更");
+  await page.route("**" + path, (route) => route.abort("failed"), { times: 1 });
+  await button(page, "発行状態を確認").click();
+  const failed = eventQr
+    .getByRole("alert")
+    .filter({ hasText: "接続を確認できません" });
+  await expect(failed).toBeVisible();
+  await expect(guidance).toHaveValue("状態確認後も保持する変更");
+  await expect(button(editor, "印刷設定を保存")).toBeDisabled();
+  await expect(button(editor, printButton)).toBeDisabled();
+  await button(failed, "もう一度試す").click();
+  await expect(button(editor, printButton)).toBeEnabled();
+  await expect(guidance).toHaveValue("状態確認後も保持する変更");
   const qr = await current(page, path);
   const url = new URL(qr.url);
   expect(url.pathname).toBe("/qr-event");
@@ -369,11 +394,57 @@ test("the event poster identifies the occurrence and the saved paper PNG decodes
     2150,
   );
   expect((await current(page, path)).revision).toBe("1");
+  await button(page, "イベントQRを更新").click();
+  await button(page, "更新を確定").click();
+  await expect(editor.getByText("プレビューのQR 発行番号 2")).toBeVisible();
+  await expect(guidance).toHaveValue("状態確認後も保持する変更");
+  await expect(editor.getByLabel("使用する背景")).toHaveValue(background);
+
+  // Simulate a LAN-enabled gateway. The poster points at the phone origin,
+  // while the PC shortcut must keep the current authenticated browser session.
+  let phonePoster = "";
+  await page.route(
+    "**" + path,
+    async (route) => {
+      const response = await route.fetch();
+      const data = await response.json();
+      const { url, revision, issuedAt } = data.current;
+      const token = new URLSearchParams(new URL(url).hash.slice(1)).get("qr");
+      if (!token) throw new Error("The event QR has no token.");
+      const poster = await createPrintableQr(
+        limitedOrigin,
+        { token, revision, issuedAt },
+        id,
+      );
+      phonePoster = poster.image;
+      await route.fulfill({ response, json: { ...data, current: poster } });
+    },
+    { times: 1 },
+  );
+  await button(page, "発行状態を確認").click();
+  const poster = page.getByAltText("架空の講座の掲示用イベントQR");
+  await expect
+    .poll(
+      async () =>
+        !!phonePoster && (await poster.getAttribute("src")) === phonePoster,
+    )
+    .toBe(true);
+  const opened = page.context().waitForEvent("page");
+  await button(page, "このPCで社員Aとして受付する").click();
+  const popup = await opened;
+  try {
+    const receipt = popup.getByRole("region", { name: "イベント出席受付" });
+    await expect(receipt).toContainText("イベントの出席を記録しました");
+    await expect(receipt).toContainText("架空の講座 ／ 架空の講座");
+    await expect(popup.locator(".identity strong")).toHaveText("社員A");
+    expect(new URL(popup.url()).origin === origin).toBe(true);
+    await expect(popup.getByText("未打刻", { exact: true })).toBeVisible();
+  } finally {
+    await popup.close();
+  }
 });
 
-test("a print editor opened before the occurrence ends locks and explains a server rejection", async ({
-  page,
-}) => {
+async function openBoundaryEditor(page: Page, issue: boolean) {
   await signIn(page);
   const created = await page.request.post("/api/v1/admin/events", {
     headers,
@@ -395,11 +466,68 @@ test("a print editor opened before the occurrence ends locks and explains a serv
     .getByRole("list", { name: "終了境界の架空イベントの開催回" })
     .getByRole("button", { name: "QRを表示・管理", exact: true })
     .click();
+  if (issue) {
+    await button(page, "イベントQRを初回発行").click();
+    await expect(
+      page.getByAltText("終了境界の架空イベントの掲示用イベントQR"),
+    ).toBeVisible();
+  }
   await button(page, "印刷デザインを開く").click();
   const editor = page.getByRole("region", {
     name: "印刷デザイン",
     exact: true,
   });
+  await expect(editor.getByLabel("見出し")).toBeEnabled();
+  return { id, editor };
+}
+
+for (const check of ["refresh", "before", "after"] as const) {
+  test(
+    "an ended event locks poster output at " +
+      check +
+      " but keeps the plain QR downloadable",
+    async ({ page }) => {
+      const { id, editor } = await openBoundaryEditor(page, true);
+      let checks = 0;
+      const downloads: string[] = [];
+      page.on("download", (d) => downloads.push(d.suggestedFilename()));
+      await page.route(
+        `**/api/v1/admin/event-occurrences/${id}/qr`,
+        async (route) => {
+          expect(route.request().method()).toBe("GET");
+          const response = await route.fetch();
+          const data = await response.json();
+          expect(data.canModify).toBe(true);
+          checks++;
+          await route.fulfill({
+            response,
+            json: { ...data, canModify: check === "after" && checks === 1 },
+          });
+        },
+      );
+      await button(
+        editor,
+        check === "refresh" ? "現在のQRを確認" : printButton,
+      ).click();
+      await expect(editor.getByRole("alert")).toContainText(
+        "印刷デザインの編集・保存はできません",
+      );
+      await expect(editor.getByLabel("見出し")).toBeDisabled();
+      await expect(button(editor, printButton)).toBeDisabled();
+      expect(checks).toBe(check === "after" ? 2 : 1);
+      expect(downloads).toHaveLength(0);
+      const image = page.waitForEvent("download");
+      await button(page, "QR画像をダウンロード").click();
+      expect((await image).suggestedFilename()).toMatch(/\.png$/);
+      expect(downloads).toHaveLength(1);
+    },
+  );
+}
+
+test("a print editor opened before the occurrence ends locks and explains a server rejection", async ({
+  page,
+}) => {
+  const { id, editor } = await openBoundaryEditor(page, false);
   await editor.getByLabel("見出し").fill("未保存の変更");
   await page.route(
     `**/api/v1/admin/event-occurrences/${id}/qr/print-design`,
@@ -477,4 +605,54 @@ test("print settings stay behind the desktop admin boundary", async ({
   );
   await expect(button(page, "出社打刻用QR")).toHaveCount(0);
   await check(limitedOrigin, "admin", 404);
+});
+
+test("deleting a selected background preserves changes typed while the deletion is pending", async ({
+  page,
+}) => {
+  await signIn(page);
+  await button(page, "出社打刻用QR").click();
+  await button(page, "印刷デザインを開く").click();
+  const editor = page.getByRole("region", {
+    name: "印刷デザイン",
+    exact: true,
+  });
+  const id = await registerBackground(page, editor);
+  await editor.getByText("登録済みの背景画像を管理").click();
+  await button(editor, "「架空の背景」を削除").click();
+  await expect(
+    editor.getByRole("img", { name: "削除対象: 架空の背景" }),
+  ).toBeVisible();
+  const headline = editor.getByLabel("見出し");
+  const path = "/api/v1/admin/qr-print-backgrounds/" + id;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**" + path, async (route) => {
+    if (route.request().method() !== "DELETE") return route.continue();
+    await held;
+    await route.continue();
+  });
+  try {
+    const deleting = page.waitForRequest(
+      (request) =>
+        request.method() === "DELETE" &&
+        new URL(request.url()).pathname === path,
+    );
+    await button(editor, "削除を確定").click();
+    await deleting;
+    await expect(button(editor, "印刷設定を保存")).toBeDisabled();
+    await headline.fill("削除の応答待ちに変更した見出し");
+  } finally {
+    release();
+  }
+  await expect(editor.getByText("背景画像を削除しました。")).toBeVisible();
+  await expect(editor.getByLabel("使用する背景")).toHaveValue("");
+  await expect(headline).toHaveValue("削除の応答待ちに変更した見出し");
+  await button(editor, "印刷設定を保存").click();
+  await expect(editor.getByText("印刷設定を保存しました。")).toBeVisible();
+  await button(page, "印刷デザインを閉じる").click();
+  await button(page, "印刷デザインを開く").click();
+  await expect(headline).toHaveValue("削除の応答待ちに変更した見出し");
 });

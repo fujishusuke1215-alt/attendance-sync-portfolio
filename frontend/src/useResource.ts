@@ -12,25 +12,46 @@ export function useResource<T>(
   employee: Employee,
   onAccessDenied?: () => void,
 ) {
+  const load = useCallback(
+    async (signal: AbortSignal) =>
+      (await employeeApi<T>(path, employee, { signal })).value,
+    [path, employee],
+  );
+  return useRequest(load, onAccessDenied);
+}
+
+export function useRequest<T>(
+  load: (signal: AbortSignal) => Promise<T>,
+  onAccessDenied?: () => void,
+) {
   const [attempt, setAttempt] = useState(0);
-  const [resource, setResource] = useState<Remote<T>>({ kind: "loading" });
+  // Never render the preceding employee, date or QR while the new effect starts.
+  const [response, setResponse] = useState<{
+    load: typeof load;
+    attempt: number;
+    resource: Remote<T>;
+  }>();
+  const resource: Remote<T> =
+    response?.load === load && response.attempt === attempt
+      ? response.resource
+      : { kind: "loading" };
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
-    void employeeApi<T>(path, employee, { signal })
-      .then(({ value }) => {
-        if (!signal.aborted) setResource({ kind: "success", value });
+    void load(signal)
+      .then((value) => {
+        if (!signal.aborted)
+          setResponse({ load, attempt, resource: { kind: "success", value } });
       })
       .catch((error: unknown) => {
         if (signal.aborted) return;
         const code = errorCode(error);
-        setResource({ kind: "error", code });
+        setResponse({ load, attempt, resource: { kind: "error", code } });
         if (code === "access_denied") onAccessDenied?.();
       });
     return () => controller.abort();
-  }, [path, employee, attempt, onAccessDenied]);
+  }, [load, attempt, onAccessDenied]);
   const retry = useCallback(() => {
-    setResource({ kind: "loading" });
     setAttempt((count) => count + 1);
   }, []);
   return { resource, retry };

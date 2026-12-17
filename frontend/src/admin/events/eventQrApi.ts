@@ -1,9 +1,7 @@
-import type { PrintableQr } from "../qrprint/qrPrintApi";
-
 export const eventQrPath = (occurrenceId: string) =>
   `/api/v1/admin/event-occurrences/${occurrenceId}/qr`;
 
-export type EventQrState = {
+export type EventQrDetails = {
   occurrence: {
     id: string;
     name: string;
@@ -12,5 +10,5 @@ export type EventQrState = {
     endDate: string;
   };
   canModify: boolean;
-  current: PrintableQr | null;
+  canCheckIn: boolean;
 };

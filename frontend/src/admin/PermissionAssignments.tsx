@@ -40,7 +40,8 @@ function departmentLabels(departments: Department[]) {
         seen.add(parent);
         parent = ancestor.parentId;
       }
-      return [department.id, names.join(" / ")];
+      const suffix = department.active ? "" : "（無効・解除のみ）";
+      return [department.id, names.join(" / ") + suffix];
     }),
   );
 }
@@ -124,7 +125,13 @@ export function PermissionAssignments({
     }
   }
 
-  const chosenDepartment = departments.find(({ id }) => id === department);
+  const manualGrants = new Set(target?.departmentGrants);
+  const options = departments
+    .filter(({ id, active }) => active || manualGrants.has(id))
+    .map(({ id }) => ({ id, label: labels.get(id) ?? id }))
+    .sort((a, b) => a.label.localeCompare(b.label, "ja"));
+  const chosenDepartment = options.find(({ id }) => id === department);
+  const hasGrant = manualGrants.has(department);
   return (
     <div className="permission-content">
       <label>
@@ -208,18 +215,16 @@ export function PermissionAssignments({
               <label>
                 対象の部署
                 <select
-                  value={department}
+                  value={chosenDepartment?.id ?? ""}
                   disabled={Boolean(pending)}
                   onChange={(event) => setDepartment(event.target.value)}
                 >
                   <option value="">部署を選ぶ</option>
-                  {[...labels]
-                    .sort((a, b) => a[1].localeCompare(b[1], "ja"))
-                    .map(([id, name]) => (
-                      <option key={id} value={id}>
-                        {name}
-                      </option>
-                    ))}
+                  {options.map(({ id, label }) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
                 </select>
               </label>
             </div>
@@ -229,12 +234,11 @@ export function PermissionAssignments({
               onClick={() =>
                 prepare(
                   { kind: "view-grants", departmentId: department },
-                  !target.departmentGrants.includes(department),
+                  !hasGrant,
                 )
               }
             >
-              閲覧範囲を
-              {target.departmentGrants.includes(department) ? "解除" : "付与"}
+              閲覧範囲を{hasGrant ? "解除" : "付与"}
             </button>
           </div>
         </>

@@ -410,7 +410,7 @@ try {
     ATTENDANCE_DB_PASSWORD: password,
   };
   demoJavaEnvironment = Object.fromEntries(
-    Object.entries(process.env).filter(
+    Object.entries(localDockerEnvironment).filter(
       ([key]) =>
         !/^(?:SPRING_|SERVER_|ATTENDANCE_|JAVA_TOOL_OPTIONS$|_JAVA_OPTIONS$|JDK_JAVA_OPTIONS$)/i.test(
           key,
@@ -525,7 +525,7 @@ try {
 
   if (values.test) {
     const testEnvironment = {
-      ...process.env,
+      ...demoJavaEnvironment,
       ATTENDANCE_TEST_ORIGIN: gateway.origin,
       ATTENDANCE_TEST_LIMITED_ORIGIN: limitedGateway.origin,
       ATTENDANCE_TEST_ACCESS: accessKey,
@@ -559,9 +559,40 @@ try {
     );
     if (values["pc-demo"] && process.exitCode === 0) {
       const rows = mockZacRequests.flat();
+      // Compare both wire timestamps with the two original database values, including microseconds.
+      const originalTimes = docker([
+        "exec",
+        container,
+        "psql",
+        "-X",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-U",
+        "attendance_preview",
+        "-d",
+        database,
+        "-At",
+        "-c",
+        `
+        SELECT to_char(c.checked_at AT TIME ZONE 'Asia/Tokyo','YYYY-MM-DD"T"HH24:MI:SS.US') || '+09:00'
+        FROM attendance_check_ins c JOIN employees e ON e.id=c.employee_id
+        WHERE e.source_employee_code='DEMO-011' ORDER BY c.checked_at`,
+      ]).split(/\r?\n/);
+      const submittedTimes = rows
+        .map((row) =>
+          row.checkedAtJst.replace(
+            /(?:\.(\d{1,6}))?\+09:00$/,
+            (_, digits = "") => "." + digits.padEnd(6, "0") + "+09:00",
+          ),
+        )
+        .sort();
       const validDemoRequest =
         mockZac.requestCount() === 1 &&
         rows.length === 2 &&
+        originalTimes.length === 2 &&
+        originalTimes.every(
+          (value, index) => submittedTimes[index] === value,
+        ) &&
         rows.every((row) => row.employeeCode === "DEMO-011") &&
         rows.every((row) => row.entryKind === "OFFICE_CHECK_IN") &&
         rows.some((row) => row.checkedAtJst === "2024-01-08T09:00:00+09:00");
@@ -572,7 +603,7 @@ try {
         process.exitCode = 1;
       } else {
         console.log(
-          "PC-only flow verified: one mock ZAC request with two rows for DEMO-011.",
+          "PC-only flow verified: one mock ZAC request with two original JST timestamps for DEMO-011.",
         );
       }
     }
