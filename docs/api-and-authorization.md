@@ -1,14 +1,14 @@
 # API・認可
 
-OpenAPIファイルはまだありません。この一覧はControllerのHTTPマッピング、Service側の認可、PostgreSQL統合テストに基づく手動資料です。APIはSpring Boot側でJSON Problem Detailsを返し、code拡張値に機械判定用エラーコードを入れます。
+以下は Spring Boot のコントローラーと統合テストに基づく主要APIの一覧です。エラー時は JSON Problem Details の `code` で画面に表示する内容を決めます。
 
 ## 共通認証と権限
 
-PC開発プレビューは架空アカウントを選び、API用Bearerトークンを発行します。Spring Boot APIはHTTPセッションを使わず、各要求で認証します。Entra ID・ZACの実認証はありません。
+PC開発プレビューでは Node.js が選択中の架空社員の認証情報をAPIへ渡します。ブラウザーデモでは [DemoWorkspaceFilter](../backend/src/main/java/jp/example/attendance/demo/DemoWorkspaceFilter.java) がCookieに対応するデモ領域と、選択中の社員を確認します。どちらもサーバーがリクエストごとに権限を確認し、実際の社員アカウントは使いません。
 
 | 判定 | 利用可能な範囲 |
 |---|---|
-| 有効な本人ID / ZAC連携待ち | 自分の出社状態・月履歴。連携待ちは出社打刻のみ |
+| 有効な本人ID / ZAC連携待ち | 自分の出社打刻・当日の状態・月別履歴。連携待ちはイベント受付不可 |
 | 部署閲覧割当 | 担当社員の出勤状況・入館照合。親部署から子孫部署を含む |
 | イベント担当者割当 | 全社イベント出席閲覧とCSV |
 | 有効な管理者割当 | 管理者API。部署・イベントの閲覧権限は別途必要 |
@@ -19,7 +19,7 @@ PC開発プレビューは架空アカウントを選び、API用Bearerトーク
 
 | 機能 | Method | Path | 利用条件 |
 |---|---|---|---|
-| Health | GET | /health, /health/ready | 公開。状態情報のみ |
+| Health | GET | /health, /health/ready | 認証不要。`status` と `mode` を返す。ready は出社打刻テーブルへの読取を確認 |
 | 本人プロフィール | GET | /api/v1/me | 認証済み。連携待ちの状態表示を含む |
 | 出社QR打刻 | POST | /api/v1/me/check-ins | 有効な本人または連携待ち本人。自分の現在有効QR |
 | 本人の今日・月履歴 | GET | /api/v1/me/check-ins/today, /api/v1/me/check-ins?month=YYYY-MM | 有効な本人または連携待ち本人、自分だけ |
@@ -31,25 +31,44 @@ PC開発プレビューは架空アカウントを選び、API用Bearerトーク
 | 権限一覧・監査 | GET | /api/v1/admin/permissions, /api/v1/admin/permission-audit?before=... | 有効な管理者 |
 | 管理者権限 | PUT / DELETE | /api/v1/admin/employees/{employeeId}/administrator | 有効な管理者 |
 | イベント担当者権限 | PUT / DELETE | /api/v1/admin/employees/{employeeId}/event-organizer | 有効な管理者 |
-| 手動の部署閲覧範囲 | PUT / DELETE | /api/v1/admin/employees/{employeeId}/view-grants/{departmentId} | 有効な管理者 |
-| 組織同期 | POST | /api/v1/admin/organization-sync | 開発モードの有効な管理者 |
-| イベントシリーズ・開催回 | GET / POST | /api/v1/admin/events, /api/v1/admin/event-series/{seriesId}/events | 有効な管理者。hidden対象は通常一覧に含めない |
+| 手動の部署閲覧範囲 | PUT / DELETE | /api/v1/admin/employees/{employeeId}/view-grants/{departmentId} | 有効な管理者。無効部署への新規付与は不可、既存の割当は解除可 |
+| 組織同期 | POST | /api/v1/admin/organization-sync | どちらのモードでも有効な管理者 |
+| イベント一覧・シリーズ作成 | GET / POST | /api/v1/admin/events | 有効な管理者。通常一覧に非表示の回・シリーズは含めない |
+| 既存シリーズへの開催回追加 | POST | /api/v1/admin/event-series/{seriesId}/events | 有効な管理者。非表示のシリーズは先に復元 |
 | シリーズ名・開催回編集 | PUT | /api/v1/admin/event-series/{seriesId}, /api/v1/admin/event-occurrences/{occurrenceId} | 有効な管理者。状態・revisionをサーバー検査 |
 | 非表示開催回・シリーズ一覧 | GET | /api/v1/admin/event-occurrences/hidden, /api/v1/admin/event-series/hidden | 有効な管理者 |
 | 開催回の非表示・復元 | POST | /api/v1/admin/event-occurrences/{occurrenceId}/hide, /api/v1/admin/event-occurrences/{occurrenceId}/restore | 有効な管理者 |
 | シリーズの非表示・復元 | POST | /api/v1/admin/event-series/{seriesId}/hide, /api/v1/admin/event-series/{seriesId}/restore | 有効な管理者 |
 | 出社QR | GET / POST | /api/v1/admin/attendance-qr | 有効な管理者。GETは状態のみ |
 | 出社QR更新・監査 | POST / GET | /api/v1/admin/attendance-qr/rotate, /api/v1/admin/attendance-qr/audit | 有効な管理者 |
-| イベントQR | GET / POST | /api/v1/admin/event-occurrences/{occurrenceId}/qr | 有効な管理者。開催状態と非表示状態をサーバー確認 |
+| イベントQR | GET / POST | /api/v1/admin/event-occurrences/{occurrenceId}/qr | 有効な管理者。`canModify` は発行・更新の可否、`canCheckIn` は受付期間中かを示す |
 | イベントQR更新・監査 | POST / GET | /api/v1/admin/event-occurrences/{occurrenceId}/qr/rotate, /api/v1/admin/event-occurrences/{occurrenceId}/qr/audit | 有効な管理者 |
 | QR印刷デザイン取得・保存 | GET / PUT | /api/v1/admin/attendance-qr/print-design, /api/v1/admin/event-occurrences/{occurrenceId}/qr/print-design | 有効な管理者。終了済みの開催回では保存を拒否 |
-| 背景画像一覧・取得・登録・削除 | GET / POST / DELETE | /api/v1/admin/qr-print-backgrounds, /api/v1/admin/qr-print-backgrounds/{id} | 有効な管理者。PNG/JPEG、サイズ・実体検査 |
+| 背景画像一覧・登録 | GET / POST | /api/v1/admin/qr-print-backgrounds | 有効な管理者。PNG/JPEGの実体・容量・寸法を検査 |
+| 背景画像取得・削除 | GET / DELETE | /api/v1/admin/qr-print-backgrounds/{id} | 有効な管理者。保存済みデザインが参照する画像は削除不可 |
 | 入館CSV取込・履歴 | POST / GET | /api/v1/admin/access-log-imports | 有効な管理者 |
 | 入館照合 | GET | /api/v1/access-log-reconciliation?from=...&to=... | 部署閲覧範囲。管理者でも範囲なしなら拒否 |
 
 管理者系APIはSpring Securityで認証後、Serviceが有効な管理者割当を確認します。画面の非表示だけに認可を任せません。開発プレビューのLAN経由では管理APIを中継せず、バックエンドも127.0.0.1だけにbindします。
 
-模擬ZAC送信はHTTP APIではありません。開発・模擬ZACプロファイル下でZacAttendanceBatchService.runOnce()を呼び出すPCデモとテストのみで実行できます。
+[ヘルスチェック](../backend/src/main/java/jp/example/attendance/web/HealthController.java) の `mode` は `public-demo` または `development` です。起動済みの `/health` は `ok`、DBを読めた `/health/ready` は `ready` を返します。個別のデモ領域はこの確認では作成しません。
+
+## ブラウザーデモの専用操作
+
+| 操作 | Method | Path | 条件 |
+|---|---|---|---|
+| デモ領域の用意と社員の確認・選択 | GET / POST | /demo/session | 架空社員を選択、または選択を解除 |
+| 公開デモで新入社員QR体験を開始 | POST | /demo/experience/office-check-in | 公開デモ領域のCookieが必要。GETには発行副作用なし |
+| 公開デモ領域を初期化 | POST | /demo/reset | 同一Originの要求のみ。該当Cookieのschemaを削除してCookieを失効 |
+| 前日分の打刻を追加 | POST | /api/v1/admin/demo/past-check-in | 管理者。当日打刻済みかつ連携待ちの架空の新入社員が対象 |
+| 架空の入館CSVを取得 | GET | /api/v1/admin/demo/access-log-csv | 管理者。比較データのない旧領域は404 |
+| 直近の送信結果を取得・模擬送信を実行 | GET / POST | /api/v1/admin/demo/attendance-batch | 管理者。操作中のデモ領域のみ |
+
+上表の経路は Spring Boot の `public-demo` プロファイルが提供します。PC開発プレビューの `/demo/session` は Node.js が処理し、模擬送信にはコマンドを使います。どちらの送信経路も [同じバッチ処理](../backend/src/main/java/jp/example/attendance/zacbatch/ZacAttendanceBatchService.java) を呼び出します。
+
+ブラウザー版では書き込みのOriginを同一オリジンに限ります。業務APIでは `X-Demo-Employee` がCookieの領域で選択中の架空社員と一致することを確認し、サーバー内部で認証します。値を送るだけで社員や領域を指定することはできません。API本体の例はローカルPC中継からJavaへ渡す形式です。
+
+模擬送信のPOSTは管理者が開始した1回の結果を返します。GETは直近の結果を `latest` に入れて返し、実行前は `null` です。実行中の別要求は `already_running` となり、新しい送信を開始しません。送信開始後の権限解除で処理中の要求を取り消す仕様はありません。次の要求から権限を再確認します。[バッチ受付](../backend/src/main/java/jp/example/attendance/zacbatch/PublicDemoBatchController.java) · [入館CSV](../backend/src/main/java/jp/example/attendance/accesslog/PublicDemoAccessCsvController.java) · [認可の統合テスト](../backend/src/test/java/jp/example/attendance/AccessLogApiIT.java)
 
 ## 代表例
 
@@ -150,7 +169,20 @@ Authorization: Bearer <local-preview-token>
 
 ## APIエラー例
 
-Problem Detailsの共通形式にcode拡張値を含めます。
+通常の業務エラーはProblem Detailsに `code` を含めます。デモ領域のフィルターは `status` と `code` の簡易応答を返します。ファイル取得の404には本文のないものもあります。
+
+| 発生条件 | HTTP | 判別方法 |
+| --- | --- | --- |
+| 別タブで社員を切り替えた後の古いリクエスト | 401 | `authentication_required` |
+| 担当部署がない人が入館照合を要求 | 403 | `access_scope_required` |
+| 解釈できないOriginで公開デモに書き込み | 403 | `access_denied` |
+| 入館CSVが20 MiB超、または内容が不正 | 413 / 422 | `access_log_too_large` / `invalid_access_log_csv` |
+| 利用枠が満杯、または領域の準備に失敗 | 503 | `demo_capacity` / `demo_unavailable` |
+| 本人確認中にDB接続を確立できない | 503 | `database_unavailable` |
+
+[領域とOrigin](../backend/src/test/java/jp/example/attendance/demo/DemoWorkspaceFilterTest.java) · [本人確認時の例外](../backend/src/test/java/jp/example/attendance/identity/BearerAuthenticationFilterTest.java)
+
+開催回を古い編集内容で保存した場合の例です。
 
 ~~~json
 {"type":"about:blank","title":"Conflict","status":409,"detail":"Reload the latest event before editing.","code":"event_edit_conflict"}

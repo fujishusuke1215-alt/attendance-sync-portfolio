@@ -2,31 +2,71 @@
 
 実スキーマはFlywayの[マイグレーション](../backend/src/main/resources/db/migration)を正とします。以下は主要な関係を示したものです。監査・表示設定などの補助テーブルは表にまとめています。
 
+## 社員・所属・権限
+
+所属は兼務を許します。閲覧範囲は手動と同期由来で別々に保存し、照会時には両方の割当を使います。部署の `parent_id` をたどり、割当先の子孫部署も対象にします。
+
 ~~~mermaid
 erDiagram
-  EMPLOYEES ||--o{ EMPLOYEE_DEPARTMENT_MEMBERSHIPS : belongs
-  DEPARTMENTS ||--o{ EMPLOYEE_DEPARTMENT_MEMBERSHIPS : includes
-  DEPARTMENTS ||--o{ DEPARTMENTS : parent_of
-  EMPLOYEES ||--o{ DEPARTMENT_VIEW_GRANTS : manual_scope
-  DEPARTMENTS ||--o{ DEPARTMENT_VIEW_GRANTS : granted_scope
-  EMPLOYEES ||--o{ DEPARTMENT_SYNC_VIEW_GRANTS : automatic_scope
-  DEPARTMENTS ||--o{ DEPARTMENT_SYNC_VIEW_GRANTS : automatic_scope
-  EMPLOYEES ||--o| EMPLOYEE_EXTERNAL_IDENTITIES : linked_identity
-  EMPLOYEES ||--o| EMPLOYEE_ADMINISTRATORS : administrator
-  EVENT_SERIES ||--o{ EVENT_OCCURRENCES : contains
-  EVENT_OCCURRENCES ||--o| EVENT_QRS : has_qr
-  EVENT_OCCURRENCES ||--o{ EVENT_ATTENDANCES : has_attendance
-  EMPLOYEES ||--o{ EVENT_ATTENDANCES : attends
-  EMPLOYEES ||--o| EVENT_ORGANIZERS : organizer
-  EMPLOYEES ||--o{ ACCESS_LOG_IMPORTS : uploads
-  ACCESS_LOG_IMPORTS ||--o{ ACCESS_LOG_ENTRIES : contains
-  EMPLOYEES ||--o{ ACCESS_LOG_ENTRIES : matched_employee
-  EMPLOYEES ||--o{ ATTENDANCE_CHECK_INS : logical_employee_key
-  ATTENDANCE_CHECK_INS ||--o| ZAC_ATTENDANCE_SYNC_STATE : delivery_state
-  ZAC_ATTENDANCE_SYNC_RUNS ||--o{ ZAC_ATTENDANCE_SYNC_ITEMS : records
+  direction LR
+  EMPLOYEES["社員"]
+  EMPLOYEE_DEPARTMENT_MEMBERSHIPS["所属"]
+  DEPARTMENTS["部署"]
+  DEPARTMENT_VIEW_GRANTS["手動の閲覧範囲"]
+  DEPARTMENT_SYNC_VIEW_GRANTS["自動の閲覧範囲"]
+  EMPLOYEE_ADMINISTRATORS["管理者"]
+  EVENT_ORGANIZERS["イベント担当者"]
+  EMPLOYEES ||--o{ EMPLOYEE_DEPARTMENT_MEMBERSHIPS : "兼務"
+  EMPLOYEE_DEPARTMENT_MEMBERSHIPS }o--|| DEPARTMENTS : "所属先"
+  EMPLOYEES ||--o{ DEPARTMENT_VIEW_GRANTS : "閲覧者"
+  DEPARTMENT_VIEW_GRANTS }o--|| DEPARTMENTS : "対象"
+  EMPLOYEES ||--o{ DEPARTMENT_SYNC_VIEW_GRANTS : "閲覧者"
+  DEPARTMENT_SYNC_VIEW_GRANTS }o--|| DEPARTMENTS : "対象"
+  EMPLOYEES ||--o| EMPLOYEE_ADMINISTRATORS : "管理"
+  EMPLOYEES ||--o| EVENT_ORGANIZERS : "出欠閲覧"
 ~~~
 
-ER図中のイベントCSV・送信状態は概念上のまとまりです。CSVは要求時に生成され、永続テーブルではありません。
+## 外部ID・出社打刻・送信
+
+出社打刻へ向かう2本の点線は、名簿連携前と連携後の論理的な所有者を示します。対応する外部キーはありません。送信状態は打刻ごとに最大1行、試行結果は実行ごとに保持します。
+
+~~~mermaid
+erDiagram
+  EMPLOYEES["社員"]
+  EMPLOYEE_EXTERNAL_IDENTITIES["外部ID"]
+  ATTENDANCE_CHECK_INS["出社打刻"]
+  ZAC_ATTENDANCE_SYNC_STATE["送信状態"]
+  ZAC_ATTENDANCE_SYNC_RUNS["送信実行"]
+  ZAC_ATTENDANCE_SYNC_ITEMS["実行明細"]
+  EMPLOYEES |o--o| EMPLOYEE_EXTERNAL_IDENTITIES : "初回の紐付け"
+  EMPLOYEES |o..o{ ATTENDANCE_CHECK_INS : "連携済み"
+  EMPLOYEE_EXTERNAL_IDENTITIES |o..o{ ATTENDANCE_CHECK_INS : "連携待ち"
+  ATTENDANCE_CHECK_INS ||--o| ZAC_ATTENDANCE_SYNC_STATE : "選択後"
+  ZAC_ATTENDANCE_SYNC_RUNS ||--o{ ZAC_ATTENDANCE_SYNC_ITEMS : "行別結果"
+  ATTENDANCE_CHECK_INS ||--o{ ZAC_ATTENDANCE_SYNC_ITEMS : "試行"
+~~~
+
+## イベント出席・入館記録
+
+イベント出席は開催回と日付、入館記録は有効な取込と日付を基準にします。CSVと照合結果は要求ごとに生成します。
+
+~~~mermaid
+erDiagram
+  EVENT_SERIES["シリーズ"]
+  EVENT_OCCURRENCES["開催回"]
+  EVENT_QRS["イベントQR"]
+  EVENT_ATTENDANCES["イベント出席"]
+  EMPLOYEES["社員"]
+  ACCESS_LOG_IMPORTS["取込履歴"]
+  ACCESS_LOG_ENTRIES["初回入館"]
+  EVENT_SERIES ||--o{ EVENT_OCCURRENCES : "開催"
+  EVENT_OCCURRENCES ||--o| EVENT_QRS : "発行"
+  EVENT_OCCURRENCES ||--o{ EVENT_ATTENDANCES : "日別"
+  EMPLOYEES ||--o{ EVENT_ATTENDANCES : "出席"
+  EMPLOYEES ||--o{ ACCESS_LOG_IMPORTS : "取込担当"
+  ACCESS_LOG_IMPORTS ||--o{ ACCESS_LOG_ENTRIES : "期間内"
+  EMPLOYEES ||--o{ ACCESS_LOG_ENTRIES : "入館者"
+~~~
 
 ## 主なテーブル・キー
 
@@ -53,7 +93,7 @@ ER図中のイベントCSV・送信状態は概念上のまとまりです。CSV
 | zac_attendance_sync_state | employee_id + attendance_date | 各出社記録の送信・再試行状態 |
 | zac_attendance_sync_items | run_id + employee_id + attendance_date | 実行ごとの行別結果 |
 
-補助テーブルにはpermission_audit、attendance_qr_audit、event_qr_audit、event_visibility_audit、event_series_visibility_audit、event_edit_audit、qr_print_designs、qr_print_backgroundsがあります。
+補助テーブルにはpermission_audit、attendance_qr_audit、event_qr_audit、[event_occurrence_visibility_audit](../backend/src/main/resources/db/migration/V11__revoke_hidden_event_qrs_and_audit_visibility.sql)、event_series_visibility_audit、event_edit_audit、qr_print_designs、qr_print_backgroundsがあります。
 
 ## 整合性と履歴
 
@@ -62,7 +102,7 @@ ER図中のイベントCSV・送信状態は概念上のまとまりです。CSV
 - event_attendancesは開催回・社員・JST出席日の複合主キーです。複数日開催では日ごとに1件を保持します。
 - event_occurrencesは作成時にサーバーが採番した番号を持ち、並べ替えや非表示では振り直しません。非表示の開催回も、シリーズ全日程CSVでは記録を保持します。
 - access_log_importsは1〜10日、11〜20日、21日〜月末の期間単位です。同じ期間の再取込は、置換と履歴を整合させます。保存するのは件数・期間・操作者等で、元CSVは保存しません。
-- zac_attendance_sync_stateは出社打刻への複合外部キーを持ちます。社員コード確定前はpendingのまま送信待ちとし、実送信失敗の試行回数は増やしません。
+- `zac_attendance_sync_state` は出社打刻への複合外部キーを持ちます。社員コード未確定の打刻は履歴に保持し、送信状態行を作らず試行回数も消費しません。コード確定後にバッチが初めてその打刻を選んだ時点で送信状態行を作ります。[送信状態と再試行の条件](organization-sync-and-delivery.md#保存状態)
 - qr_print_designsはoccurrence_idにNULLも同値として扱う一意制約を持ち、出社用1件と開催回ごと1件を保存します。背景画像削除は参照中のデザインがあればDB上も拒否されます。
 
 ## マイグレーションの範囲
@@ -73,4 +113,20 @@ ER図中のイベントCSV・送信状態は概念上のまとまりです。CSV
 - V17: 架空休日、入館CSV取込・照合データ
 - V18–V19: 組織同期由来の範囲、社員メール、外部ID
 - V20: 模擬ZAC送信の実行・行別状態
-- db/dev: 開発デモ専用の架空シード。V3、V101、V102を含む
+- V21 でブラウザーごとのデモ領域を管理する `demo_workspace_sessions` を追加します。
+- `db/dev` の架空社員・組織を共用します。さらに公開デモ用の新規領域だけに `db/public-demo` を適用します。V103で初期イベント、V104で比較用の社員・出欠・入館、V105で背景画像と印刷デザイン、V106でデータ版の目印を追加します。
+- [V107](../backend/src/main/resources/db/public-demo/V107__separate_access_comparison_from_history.sql) は月初に前月履歴と「入館のみ」の比較例が重なるとき、同じ取込期間内の空いている直前の平日に比較例を分けます。履歴は保持し、追加の比較打刻も送信処理済みとします。既存領域に自動で再適用せず、[セッション取得時](../backend/src/main/java/jp/example/attendance/demo/DemoSessionController.java) にV107の適用有無を確認します。[固定時計の試験](../backend/src/test/java/jp/example/attendance/demo/PublicDemoSeedIT.java)
+
+## ブラウザーごとのデータ分離
+
+[DemoWorkspaceSessions](../backend/src/main/java/jp/example/attendance/demo/DemoWorkspaceSessions.java) は利用者ごとにPostgreSQLスキーマを作成します。管理テーブルにはCookieのハッシュ、スキーマ名、選択中の架空社員、初期化・利用時刻などを記録します。利用枠は初期化中を含め最大32領域です。
+
+- 初回の割当はDBのトランザクションロックで直列化します。Flywayの実行は予約の確定後に行い、同じアプリでは複数の初期化が接続を取り合わないよう順番に進めます。作成済みの領域の読取はこの順番待ちに入りません。
+- Cookieは発行から最長24時間で期限が切れます。DBは最終利用から24時間を超えた領域を期限切れと判定します。期限切れ後のアクセスで利用時刻を延ばせません。
+- 新しい領域の予約時に、期限切れまたは初期化中のまま10分を超えたものを1回に最大16件回収します。管理行の削除とスキーマの削除は同じトランザクションです。時刻指定の削除ジョブはなく、閉じたタブの記録が24時間後に必ず消える保証はありません。[同時初期化・失効の試験](../backend/src/test/java/jp/example/attendance/demo/DemoWorkspaceIT.java)
+
+APIの処理では [WorkspaceSchemaDataSource](../backend/src/main/java/jp/example/attendance/demo/WorkspaceSchemaDataSource.java) が接続のスキーマを切り替えます。接続をプールに返すときに既定の `public` に戻ることを [統合テスト](../backend/src/test/java/jp/example/attendance/demo/WorkspaceSchemaDataSourceIT.java) で確認します。
+
+明示的なリセットでは該当領域の管理行とスキーマを削除し、Cookieを失効させます。スキーマ名はアプリが生成する形式だけを許可します。
+
+[掲示QR](../backend/src/main/java/jp/example/attendance/qr/QrTokens.java) は用途、発行番号、乱数（イベントでは開催回IDも）から求めます。現在の領域の値で照合するため、初期化前や別領域のQRは使えません。[内部認証](../backend/src/main/java/jp/example/attendance/demo/PublicDemoTokenService.java) では別の鍵で領域IDと選択社員を署名します。Cookieやこの署名を掲示QRには含めません。

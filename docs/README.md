@@ -1,6 +1,14 @@
 # 設計資料
 
-この資料は、公開候補のJava・Reactコード、Flywayマイグレーション、テストに基づきます。Touchmanの文章・図・設定値は転載していません。OpenAPI定義ファイルはまだないため、HTTP API一覧はControllerのマッピングと統合テストから整理しています。
+出社ノートの設計と、実装・自動テストの対応をまとめました。最初に全体像をつかむには「要件・利用者・アーキテクチャ」、新入社員の打刻を追うには「組織同期・履歴引継ぎ・打刻送信」をご覧ください。
+
+ここではこのブランチのローカル検証版を説明します。公開URLの稼働状況や更新時期は、ローカル試験の対象外です。
+
+| 確かめたいこと | 画面から実装・テストへの順路 |
+| --- | --- |
+| 2日分をなぜ1回で送れるのか | [処理の流れ](organization-sync-and-delivery.md) → [送信画面](../frontend/src/admin/DemoDeliveryPanel.tsx) → [送信処理](../backend/src/main/java/jp/example/attendance/zacbatch/ZacAttendanceBatchService.java) → [同時実行試験](../backend/src/test/java/jp/example/attendance/zacbatch/ZacAttendanceBatchLockIT.java) |
+| 別タブ・別ブラウザーで誰の記録になるか | [画面と再開](screens-and-flows.md) → [ブラウザーの状態](../frontend/src/identity/browserSession.ts) → [領域の確認](../backend/src/main/java/jp/example/attendance/demo/DemoWorkspaceFilter.java) → [領域の試験](../backend/src/test/java/jp/example/attendance/demo/DemoWorkspaceIT.java) |
+| 誰がどの社員を閲覧できるか | [権限表](system-overview.md#利用者と権限) → [API](api-and-authorization.md) → [部署範囲の判定](../backend/src/main/java/jp/example/attendance/team/OrganizationRepository.java) → [入館照合の試験](../frontend/e2e/access-log.spec.ts) |
 
 ## 読む順番
 
@@ -21,5 +29,6 @@
 - イベント出席・CSV: [EventAttendanceViewService](../backend/src/main/java/jp/example/attendance/event/EventAttendanceViewService.java), [EventAttendanceViewIT](../backend/src/test/java/jp/example/attendance/EventAttendanceViewIT.java), [event-attendance-view.spec.ts](../frontend/e2e/event-attendance-view.spec.ts)
 - 入館照合: [AccessLogService](../backend/src/main/java/jp/example/attendance/accesslog/AccessLogService.java), [AccessLogApiIT](../backend/src/test/java/jp/example/attendance/AccessLogApiIT.java), [access-log.spec.ts](../frontend/e2e/access-log.spec.ts)
 - 権限・監査: [PermissionService](../backend/src/main/java/jp/example/attendance/admin/PermissionService.java), [PermissionApiIT](../backend/src/test/java/jp/example/attendance/PermissionApiIT.java), [permissions.spec.ts](../frontend/e2e/permissions.spec.ts)
+- 公開ブラウザーデモの領域・初期化: [DemoWorkspaceSessions](../backend/src/main/java/jp/example/attendance/demo/DemoWorkspaceSessions.java), [WorkspaceSchemaDataSourceIT](../backend/src/test/java/jp/example/attendance/demo/WorkspaceSchemaDataSourceIT.java), [public-demo.spec.ts](../frontend/e2e/public-demo.spec.ts)
 
 図はGitHubで表示できるMermaidです。API例のID・氏名・日付・結果は説明用の架空値です。
