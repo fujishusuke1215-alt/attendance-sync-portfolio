@@ -6,3 +6,5 @@ frontend/**/*.tsx text eol=lf
 frontend/**/*.mjs text eol=lf
 frontend/**/*.css text eol=lf
 frontend/**/*.html text eol=lf
+# Keep the Vite icon and referencing asset hashes stable on both build hosts.
+frontend/**/*.svg text eol=lf
