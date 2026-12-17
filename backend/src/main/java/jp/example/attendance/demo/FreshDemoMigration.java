@@ -62,7 +62,7 @@ final class FreshDemoMigration implements JavaMigration {
           var match = SCRIPT.matcher(file.getFilename());
           if (!match.matches()) throw new IllegalStateException("Unsupported demo migration.");
           int version = Integer.parseInt(match.group(1));
-          String script = file.getContentAsString(UTF_8).replace("\r\n", "\n").strip();
+          String script = file.getContentAsString(UTF_8).strip();
           if (!script.endsWith(";") || scripts.putIfAbsent(version, script) != null) {
             throw new IllegalStateException("Invalid or duplicate demo migration V" + version);
           }
@@ -118,7 +118,9 @@ final class FreshDemoMigration implements JavaMigration {
   @Override
   public Integer getChecksum() {
     var crc = new CRC32();
-    crc.update(sql.getBytes(UTF_8));
+    // Preserve function bodies exactly as packaged, while keeping the checksum independent
+    // of Git's line-ending convention on the build host.
+    crc.update(sql.replace("\r\n", "\n").getBytes(UTF_8));
     return (int) crc.getValue();
   }
 
