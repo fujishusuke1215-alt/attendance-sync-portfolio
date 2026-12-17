@@ -84,6 +84,14 @@ pwsh backend/scripts/test-public-demo.ps1
 
 静的QR画像は `frontend/public/demo-start.png` です。読み取り先はREADMEのリンクと同じ `https://attendance-sync-portfolio-demo.onrender.com/demo/start` で、QR自体に社員ID・Cookie・打刻トークンは含みません。デコード検証は公開デモのPlaywrightで行います。
 
+### ブラウザーごとのデータを分離する接続条件
+
+`public-demo` では、HikariCPが借りた接続を返すまで同じPostgreSQLセッションが続く必要があります。Neonでは **Direct（直接接続）** を使い、トランザクションごとに接続が変わる経路は使いません。アプリ内のHikariCPは有効なままです。
+
+- 利用者のスキーマを [JDBC接続に設定](../backend/src/main/java/jp/example/attendance/demo/WorkspaceSchemaDataSource.java) します。[送信中の二重起動防止](../backend/src/main/java/jp/example/attendance/zacbatch/ZacAttendanceBatchLock.java) も同一セッションでのロック取得と解放に依存します。
+- 既知のプール用ホスト名を検出した場合は接続先を表示せず起動を拒否します。[設定テスト](../backend/src/test/java/jp/example/attendance/demo/WorkspaceSchemaDataSourceTest.java) では架空のホスト名を使います。独自ドメインや中継先の動作は名前だけで判別できないため、環境側でも接続方式を確認してください。
+- [別ブラウザーの並行読取](../frontend/e2e/public-demo/session.spec.ts) では両方で同じ架空の新入社員を選び、片方だけで打刻します。本人情報・当日状態・月別履歴を同時に取得し、応答の成功に加え、片方にだけ初回時刻があることを検証します。
+
 ### Dockerイメージの検証
 
 ローカルのDockerエンジンで実行します。`npm ci` 済みのフロントエンドとEdgeは、ホスト側でPlaywrightを実行するために必要です。例のタグが既にある場合は未使用のタグを使います。
@@ -97,16 +105,18 @@ pwsh backend/scripts/test-public-demo.ps1 -AppImage attendance-local-check
 
 ## 実行結果の読み方
 
-2026年12月17日のローカル検証です。Java 21、Maven 3.9.12、Node.js 22.23.5、npm 10.9.9、PowerShell 7、Edge、使い捨てPostgreSQL 17.12で確認しました。表の件数は使い捨てDBを使った自動テストです。公開URLからの動作確認は含めていません。
+2026年12月18日のローカル検証です。Java 21、Maven 3.9.12、Node.js 22.23.5、npm 10.9.9、PowerShell 7、Edge、使い捨てPostgreSQL 17.12で確認しました。表の件数は使い捨てDBを使った自動テストです。公開URLからの動作確認は含めていません。
 
 | 検証範囲 | 結果と確認内容 |
 | --- | --- |
-| Java単体 | 35件合格。起動モード別の社員対応、不正な設定・送信元、入館CSVの日時検証など |
+| Java単体 | 37件合格。起動モード別の社員対応、DB接続方式の検査、不正な送信元、入館CSVの日時検証など |
 | PostgreSQL統合 | 144件合格。空DB、初期化方式の比較・失敗時の再試行、旧版の架空データ、年初・月初、同時操作、権限とトランザクションの取消 |
 | Playwright通常 | 57件合格。PC専用1件を除外し、次の手順で別途実行 |
 | PC自動デモ | 1件合格。模擬先が受けた1要求2行の社員コードと元のJST打刻時刻を確認。再実行で送信・累計試行の増加なし |
-| ブラウザーデモ | 28件。JAR起動とDockerイメージで同じ条件を検証。ヘルス応答・入口・準備中の操作制限・JS・CSS・SVG・PNGの配信と固定QRの復号も確認 |
-| 整形・ビルド | Java 136ファイルのSpotless、`npm ci`、Prettier、型チェック、Viteビルドに成功 |
+| ブラウザーデモ | 29件合格。JAR起動とDockerイメージで同じ条件を検証。ヘルス応答・入口・準備中の操作制限・JS・CSS・SVG・PNGの配信と固定QRの復号も確認 |
+| 整形・ビルド | Java 137ファイルのSpotless、`npm ci`、Prettier、型チェック、Viteビルドに成功 |
+
+同日、公開URLをログインしていない2つのブラウザー環境で確認しました。片方で新入社員の打刻、同期前の保留2件・送信試行0件、同期後の2件受理、再実行0件と初回時刻の維持を確認しました。もう片方では同じ架空社員が連携待ちのままで、打刻・QR発行・送信・権限変更が混ざらないことを確認しました。確認後は各ブラウザーで検証用の領域を終了しています。
 
 ### 結果を確認するポイント
 

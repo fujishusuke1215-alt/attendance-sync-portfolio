@@ -8,6 +8,56 @@ import {
   resetWorkspace,
 } from "./workspace";
 
+test("concurrent new hire profile and history reads stay in their browser workspace", async ({
+  page,
+  browser,
+}) => {
+  const second = await browser.newContext({
+    baseURL: process.env.ATTENDANCE_TEST_ORIGIN,
+  });
+  try {
+    const other = await second.newPage();
+    await Promise.all([beginFreshWorkspace(page), beginFreshWorkspace(other)]);
+    const [receipt] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          r.request().method() === "POST" &&
+          new URL(r.url()).pathname === "/api/v1/me/check-ins",
+      ),
+      page.getByRole("button", { name: "新入社員として出社を記録" }).click(),
+      chooseAccount(other, "架空の新入社員"),
+    ]);
+    expect(receipt.status()).toBe(201);
+    const { date, checkedAt } = await receipt.json();
+    await expect(page.getByText("出社を記録しました")).toBeVisible();
+    await expect(other.getByText("未打刻", { exact: true })).toBeVisible();
+
+    // Both browsers have the same fictional external ID but only one made a check-in.
+    const verify = async (target: Page, hasReceipt: boolean) => {
+      const get = async (path: string) => {
+        const reply = await target.request.get("/api/v1/me" + path, {
+          headers: { "X-Demo-Employee": "pending" },
+        });
+        expect(reply.status()).toBe(200);
+        return reply.json();
+      };
+      const [profile, today, month] = await Promise.all([
+        get(""),
+        get("/check-ins/today"),
+        get("/check-ins?month=" + date.slice(0, 7)),
+      ]);
+      expect(profile.zacStatus).toBe("pending");
+      expect(today.checkedAt).toBe(
+        hasReceipt && today.date === date ? checkedAt : null,
+      );
+      expect(month.items).toEqual(hasReceipt ? [{ date, checkedAt }] : []);
+    };
+    await Promise.all([verify(page, true), verify(other, false)]);
+  } finally {
+    await closeIsolatedBrowser(second);
+  }
+});
+
 test("office QR in another tab clears the old administrator view", async ({
   page,
 }, testInfo) => {
