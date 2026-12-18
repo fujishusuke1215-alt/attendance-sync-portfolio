@@ -11,6 +11,7 @@ import { TodayPanel } from "./checkin/TodayPanel";
 import type { QrFeedback } from "./checkin/useQrCheckIn";
 import type { Employee } from "./identity/demoAccounts";
 import { useResource } from "./useResource";
+import { Icon } from "./Icon";
 import { Failure } from "./Failure";
 import { DemoDeliveryPanel } from "./admin/DemoDeliveryPanel";
 
@@ -29,7 +30,7 @@ const menu = [
   ["permissions", "権限管理"],
   ["attendance-qr", "出社打刻用QR"],
   ["events", "イベント作成・QR管理"],
-  ["demo-delivery", "組織同期・模擬送信"],
+  ["demo-delivery", "ZAC連携"],
   ["access-logs", "入館照合"],
 ] as const;
 
@@ -213,8 +214,11 @@ export function Dashboard({
   return (
     <>
       {profile.kind === "success" && profile.value.zacStatus === "pending" && (
-        <p className="notice notice-quiet" role="status">
-          ZAC連携待ちです。出社打刻と本人の履歴のみ利用できます。
+        <p className="roster-status" role="status">
+          <Icon name="info" />
+          <span>
+            社員名簿との照合が済むまでは、出社打刻と自分の履歴だけを利用できます。
+          </span>
         </p>
       )}
       <nav className="tabs" aria-label="出社ノートのメニュー">
@@ -235,7 +239,7 @@ export function Dashboard({
       </nav>
       {accessDenied && (
         <p className="notice" role="alert">
-          入館照合の閲覧範囲がありません。または取込権限が変更されました。利用できるメニューを確認してください。
+          入館記録の取り込み権限または照合結果の閲覧範囲が変わりました。メニューから操作を選び直してください。
         </p>
       )}
       {selfRevoked && (
@@ -262,7 +266,7 @@ export function Dashboard({
         )}
       {profile.kind === "success" && view === "demo-delivery" && !canManage && (
         <p className="notice" role="alert">
-          この社員には組織同期・模擬送信の管理者権限がありません。別の管理者を選んでください。
+          この社員には管理者権限がありません。ZACとの連携を試すには、別の管理者を選んでください。
         </p>
       )}
       {renderPanel()}
@@ -272,33 +276,38 @@ export function Dashboard({
         profile.kind === "success" &&
         profile.value.zacStatus === "linked" && (
           <p role="status" className="notice notice-success linked-summary">
-            名簿と連携済みです。同期前の打刻も元の時刻で確認できます。
+            社員名簿と照合できました。名簿に載る前の打刻も、最初に記録した時刻のまま残っています。
           </p>
         )}
       {demoHandoff && (
-        <section
-          className="notice notice-quiet demo-next-step"
-          aria-label="次の体験"
-        >
+        <section className="demo-next-step" aria-label="次の体験">
           {activeView === "today" ? (
             <>
-              <p>次に、本人の履歴で打刻時刻を確認します。</p>
+              <div>
+                <h2>打刻した時刻を確認しましょう</h2>
+                <p>名簿に載る前の打刻も履歴に残ります。</p>
+              </div>
               <button className="button" onClick={() => setView("history")}>
                 月別履歴を見る
+                <Icon name="arrow" />
               </button>
             </>
           ) : (
             <>
-              <p>
-                管理者に切り替え、名簿の同期前と同期後で送信結果を比べます。
-              </p>
+              <div>
+                <h2>この打刻はいつZACに届く？</h2>
+                <p>
+                  管理者の画面で、社員名簿を取り込む前と後の違いを確認できます。
+                </p>
+              </div>
               <div className="permission-actions">
                 <button
                   className="button"
                   disabled={!switchDemoEmployee}
                   onClick={() => switchDemoEmployee?.("admin")}
                 >
-                  管理者に切り替えて同期へ
+                  管理者に切り替える
+                  <Icon name="arrow" />
                 </button>
                 <button className="text-button" onClick={resetAccount}>
                   社員選択に戻る

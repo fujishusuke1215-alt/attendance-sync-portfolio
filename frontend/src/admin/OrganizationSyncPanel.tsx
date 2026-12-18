@@ -56,25 +56,27 @@ export function OrganizationSyncPanel({
 
   return (
     <div className="permission-content">
-      <h2>組織同期</h2>
+      <h2>社員名簿の取り込み</h2>
       <p>
-        開発用の架空スナップショットを手動で反映します。ZAC・Entra
-        IDには接続せず、 実社員データも読み込みません。
+        ここでは架空の社員と部署の名簿を取り込みます。実際のZACには接続しません。
       </p>
       <p>
-        社員・部署・所属と、役職・所属から計算する閲覧範囲を一括で更新します。
-        管理者・イベント担当者の権限は役職から付与しません。
+        社員と部署の情報を更新し、役職と所属に応じて閲覧できる部署を決めます。役職だけで管理者やイベント担当者になることはありません。
       </p>
       <button
         className="button"
         disabled={busy}
         onClick={() => void synchronize()}
       >
-        {busy ? "同期しています" : "架空データを同期"}
+        {busy ? "取り込み中…" : "社員名簿を取り込む"}
       </button>
       {result && (
-        <div className="notice" role="status" aria-label="組織同期の結果">
-          <strong>組織同期が完了しました。</strong>
+        <div
+          className="notice"
+          role="status"
+          aria-label="社員名簿の取り込み結果"
+        >
+          <strong>社員名簿を取り込みました。</strong>
           <ul>
             <li>社員: {result.employeesProcessed}人を処理</li>
             <li>部署: {result.departmentsProcessed}件を処理</li>
@@ -84,7 +86,10 @@ export function OrganizationSyncPanel({
             <li>所属の解除: {result.affiliationsRemoved}件</li>
             <li>自動閲覧範囲の追加: {result.automaticScopesGranted}件</li>
             <li>自動閲覧範囲の解除: {result.automaticScopesRevoked}件</li>
-            <li>連携待ちIDの紐付け: {result.externalIdentitiesLinked}件</li>
+            <li>
+              社員番号と結び付けたアカウント: {result.externalIdentitiesLinked}
+              件
+            </li>
             <li>同日打刻の統合: {result.duplicateCheckInsMerged}件</li>
           </ul>
         </div>

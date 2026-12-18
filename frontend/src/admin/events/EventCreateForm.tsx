@@ -27,7 +27,9 @@ export function EventCreateForm({
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
   const [error, setError] = useState<string>();
-  const nameLabel = target ? "開催回名" : "シリーズ名（初回開催回と共通）";
+  const nameLabel = target
+    ? "開催回名"
+    : "シリーズ名（第1回の名前にも使います）";
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -69,7 +71,7 @@ export function EventCreateForm({
       <h2 id="event-create-title">
         {target
           ? "「" + target.name + "」に開催回を追加"
-          : "シリーズと初回開催回を作成"}
+          : "シリーズと第1回を作成"}
       </h2>
       <fieldset disabled={busy}>
         <label>
@@ -93,7 +95,7 @@ export function EventCreateForm({
           </label>
         </div>
         <p className="event-date-help">
-          日本時間。終了日を省略すると、開始日と同じ日になります。
+          日付は日本時間です。1日だけの開催なら終了日は空欄にできます。
         </p>
         <button
           className="button"

@@ -76,10 +76,10 @@ export function EventQrPanel({
       className="event-editor event-qr-panel"
       aria-labelledby="event-qr-title"
     >
-      <h4 id="event-qr-title">開催回の掲示用QR</h4>
+      <h4 id="event-qr-title">この回の出席用QRコード</h4>
       <p className="notice notice-quiet">
         {publicDemo
-          ? "このQRは同じブラウザーデモ内の操作ボタンで試してください。別端末は別のデモ領域のため、発行元のQRを共有しても受付できません。"
+          ? "出席を試すには、開催期間中に「社員Aとして出席する」を押してください。デモでは別の端末からこのQRコードは使えません。"
           : "このPCで受付を試せます。LAN経由でスマートフォンを使う場合は、先にPCの接続用QRを読み取り、同じブラウザーでイベントQRを開いてください。"}
       </p>
       {resource.kind === "loading" && (
@@ -129,7 +129,7 @@ export function EventQrPanel({
                   onClick={() => openQrForDemo(current.url, "a")}
                 >
                   {publicDemo
-                    ? "ブラウザーで社員Aとして受付する"
+                    ? "社員Aとして出席する"
                     : "このPCで社員Aとして受付する"}
                 </button>
               )}

@@ -357,11 +357,13 @@ test("the event poster identifies the occurrence and the saved paper PNG decodes
   await button(page, "イベントQRを初回発行").click();
   await expect(page.getByAltText("架空の講座の掲示用イベントQR")).toBeVisible();
   await expect(button(page, "このPCで社員Aとして受付する")).toBeVisible();
-  await expect(button(page, "ブラウザーで社員Aとして受付する")).toHaveCount(0);
-  const eventQr = page.getByRole("region", { name: "開催回の掲示用QR" });
+  await expect(button(page, "社員Aとして出席する")).toHaveCount(0);
+  const eventQr = page.getByRole("region", { name: "この回の出席用QRコード" });
   await expect(eventQr).toContainText("先にPCの接続用QR");
-  await expect(eventQr).not.toContainText("別のデモ領域");
-  await expect(editor.getByText("プレビューのQR 発行番号 1")).toBeVisible();
+  await expect(eventQr).not.toContainText("デモでは別の端末");
+  await expect(
+    editor.getByText("プレビュー中のQRコード　発行番号 1"),
+  ).toBeVisible();
   await expect(editor.getByLabel("見出し")).toHaveValue("講座の受付");
   await expect(editor.getByLabel("使用する背景")).toHaveValue(background);
   await expect.soft(guidance).toHaveValue("発行前に編集中の案内文");
@@ -396,7 +398,9 @@ test("the event poster identifies the occurrence and the saved paper PNG decodes
   expect((await current(page, path)).revision).toBe("1");
   await button(page, "イベントQRを更新").click();
   await button(page, "更新を確定").click();
-  await expect(editor.getByText("プレビューのQR 発行番号 2")).toBeVisible();
+  await expect(
+    editor.getByText("プレビュー中のQRコード　発行番号 2"),
+  ).toBeVisible();
   await expect(guidance).toHaveValue("状態確認後も保持する変更");
   await expect(editor.getByLabel("使用する背景")).toHaveValue(background);
 

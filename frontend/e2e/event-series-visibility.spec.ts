@@ -68,7 +68,7 @@ test("hiding a series revokes its posters, keeps CSV access, and restores only i
   const qrPath = occurrencePath + occurrences[0].id + "/qr";
   async function poster(revision: string) {
     await firstRow.getByRole("button", { name: "QRを表示・管理" }).click();
-    const panel = page.getByRole("region", { name: "開催回の掲示用QR" });
+    const panel = page.getByRole("region", { name: "この回の出席用QRコード" });
     await panel.getByRole("button", { name: "イベントQRを初回発行" }).click();
     await expect(
       panel.getByText("発行番号 " + revision, { exact: false }),
@@ -132,9 +132,9 @@ test("hiding a series revokes its posters, keeps CSV access, and restores only i
     await expect(
       viewer.getByRole("combobox", { name: "開催回", exact: true }),
     ).toHaveCount(0);
-    await expect(button(viewer, "CSVダウンロード")).toHaveCount(0);
+    await expect(button(viewer, "この日の出欠をCSVで保存")).toHaveCount(0);
     const pending = viewer.waitForEvent("download");
-    await button(viewer, "全日程のCSVダウンロード").click();
+    await button(viewer, "シリーズ全日程の出欠をCSVで保存").click();
     const download = await pending;
     expect(download.suggestedFilename()).toBe(
       `event-attendance-series-${id}.csv`,
@@ -172,7 +172,9 @@ test("hiding a series revokes its posters, keeps CSV access, and restores only i
     expect(replacement.revision).toBe("2");
     expect(replacement.url).not.toBe(initial.url);
     await employee.goto(replacement.phoneUrl);
-    await expect(receipt).toContainText("今日は出席受付済みです");
+    await expect(receipt).toContainText(
+      "このイベントには今日すでに出席しています",
+    );
     await expect(receipt.locator("time")).toHaveAttribute("datetime", time);
   } finally {
     await organizer.close();

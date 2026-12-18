@@ -13,6 +13,9 @@ export function PermissionPanel(props: Props & { publicDemo?: boolean }) {
   return (
     <section className="card permission-card">
       <h1>権限管理</h1>
+      <p className="section-help">
+        社員ごとに、管理者の操作、イベントの出欠確認、部署の出勤状況の閲覧を別々に設定できます。
+      </p>
       <nav className="permission-actions" aria-label="権限管理メニュー">
         <button
           className="button button-secondary"
@@ -34,7 +37,7 @@ export function PermissionPanel(props: Props & { publicDemo?: boolean }) {
             aria-pressed={section === "sync"}
             onClick={() => setSection("sync")}
           >
-            組織同期
+            社員名簿の取り込み
           </button>
         )}
       </nav>
@@ -42,7 +45,7 @@ export function PermissionPanel(props: Props & { publicDemo?: boolean }) {
         <>
           {props.publicDemo && (
             <p className="notice notice-quiet" role="note">
-              公開デモには架空の初期監査サンプルが含まれます。これらは、このブラウザーの利用者が行った操作ではありません。
+              操作の記録には、デモ用に用意した見本も含まれます。
             </p>
           )}
           <PermissionAuditPanel

@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { adminApi } from "./permissionApi";
 import { employeeApi, errorCode, isWriteUnconfirmed, post } from "../api";
+import { Icon } from "../Icon";
 import { Failure } from "../Failure";
 import type { Employee } from "../identity/demoAccounts";
 import { useResource } from "../useResource";
@@ -38,21 +39,26 @@ function nextAction(
   if (notice?.next === "check-hold")
     return {
       action: "delivery",
-      hint: "名簿を同期する前に、模擬送信で打刻が保留になることを確かめます。",
+      hint: "名簿を取り込む前に「打刻を送る」を押してみましょう。社員番号が分からない打刻は保留になります。",
     };
   if (notice?.next === "submit")
     return {
       action: "delivery",
-      hint: "模擬送信を実行し、同期前に保留された打刻が受理されるか確認します。",
+      hint: "「打刻を送る」を押して、名簿に載る前の打刻も届くか確認しましょう。",
     };
-  if (notice) return { hint: "今日の打刻と名簿の連携状況を確認してください。" };
+  if (notice)
+    return {
+      hint: "「社員を切り替える」から、新入社員の打刻履歴を確認できます。",
+    };
   if (!result)
     return {
       action: "past",
-      hint: "新入社員として今日の出社を記録したら、比較用に前日の打刻を追加します。",
+      hint: "新入社員として打刻したら、前日分も追加しましょう。2日分をまとめて送る体験ができます。",
     };
   if (inProgress(result))
-    return { hint: "処理が終わったら最新の送信結果を確認してください。" };
+    return {
+      hint: "送信中です。少し待ってから「最新の送信結果を確認」を押してください。",
+    };
   if (
     result.outcome !== "completed" ||
     result.outcomeUnknown ||
@@ -60,20 +66,20 @@ function nextAction(
     result.retryableFailures
   )
     return {
-      hint: "結果の内訳を確認してください。結果が不確定な行は自動で再送されません。",
+      hint: "送信結果の内訳を確認してください。ZACに届いたか分からない打刻は、重複を防ぐため自動で送り直しません。",
     };
   if (result.waitingForMemberCode > 0)
     return {
       action: "sync",
-      hint: "前回は社員コードが未確定でした。名簿を同期してから、もう一度模擬送信を実行します。",
+      hint: "「社員名簿を取り込む」を押して、新入社員の打刻と社員番号を結び付けましょう。",
     };
   if (result.submitted > 0)
     return {
       action: "delivery",
-      hint: "もう一度模擬送信し、送信済みの打刻が追加で送られないことを確かめます。",
+      hint: "もう一度「打刻を送る」を押すと、同じ打刻は二重に送られないことを確認できます。",
     };
   return {
-    hint: "新入社員の月別履歴で最初の打刻時刻を確認できます。月初の前日分は前月にあります。",
+    hint: "新入社員の履歴で、記録した時刻を確認できます。月をまたいだ場合は前の月もご覧ください。",
   };
 }
 
@@ -94,6 +100,14 @@ export function DemoDeliveryPanel({
   const [error, setError] = useState<string>();
   const [working, setWorking] = useState<PendingAction>();
   const busy = working !== undefined;
+  const feedback = useRef<HTMLDivElement>(null);
+
+  // Keep the outcome visible on small screens without moving focus off the control.
+  useEffect(() => {
+    if (!busy && (run || notice || error)) {
+      feedback.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [busy, run, notice, error]);
 
   async function seedPast() {
     await perform("past", async () => {
@@ -107,18 +121,18 @@ export function DemoDeliveryPanel({
       }>(adminApi + "/demo/past-check-in", employee, post({}));
       if (value.outcome === "pending_identity_required") {
         setNotice({
-          text: "前日分を追加できるのは、新入社員が出社QRを開いてから名簿に連携されるまでです。",
+          text: "前日分を追加できるのは、新入社員の打刻後、社員名簿と照合する前だけです。最初から試すには、下の「デモの保存期間とリセット」を開いてください。",
         });
       } else if (value.outcome === "check_in_required") {
         setNotice({
-          text: "先に新入社員として出社QRを開き、今日の打刻を行ってください。",
+          text: "「社員を切り替える」に戻り、「新入社員として打刻を試す」を押してください。",
         });
       } else {
         setNotice({
           text:
             value.outcome === "created"
-              ? `架空の前日打刻を追加しました（${value.date}）。`
-              : `架空の前日打刻はすでにあります（${value.date}）。`,
+              ? `前日の打刻を追加しました（${value.date}）。`
+              : `前日の打刻はすでにあります（${value.date}）。`,
           next: "check-hold",
         });
       }
@@ -132,7 +146,7 @@ export function DemoDeliveryPanel({
         externalIdentitiesLinked: number;
       }>(adminApi + "/organization-sync", employee, post({}));
       setNotice({
-        text: `架空名簿を反映しました。連携待ちアカウントを${value.externalIdentitiesLinked}件、社員へ紐付けました。`,
+        text: `社員名簿を取り込みました。新たに社員番号と照合できたのは${value.externalIdentitiesLinked}人です。`,
         next: "submit",
       });
     });
@@ -184,103 +198,158 @@ export function DemoDeliveryPanel({
     setError(undefined);
     retry();
   }
+  const historyLink = result &&
+    result.outcome === "completed" &&
+    result.waitingForMemberCode === 0 &&
+    !error && (
+      <button
+        className={result.submitted > 0 ? "text-button" : "button"}
+        disabled={busy || !viewNewHireHistory}
+        onClick={viewNewHireHistory}
+      >
+        新入社員に切り替えて履歴を見る
+      </button>
+    );
+  const showPreparation = !result && !notice?.next && guide !== null;
+  const pastCheckIn = (
+    <button
+      className={actionStyle("past")}
+      disabled={busy}
+      onClick={() => void seedPast()}
+    >
+      {working === "past" ? "追加中…" : "前日の打刻を追加"}
+    </button>
+  );
   return (
     <section
       className="permission-content delivery"
       aria-labelledby="demo-delivery-title"
     >
       <header className="delivery-header">
-        <h1 id="demo-delivery-title">組織同期・模擬送信</h1>
-        <p>名簿の同期前と同期後で送信結果を比べます。送信先はデモ専用です。</p>
+        <h1 id="demo-delivery-title">社員名簿の取り込みと打刻の送信</h1>
+        <p>
+          会社の基幹システム「ZAC」に打刻を送るには、名簿上の社員番号が必要です。
+        </p>
       </header>
-      <div className="card delivery-controls">
-        {guide && (
-          <div className="delivery-hint" aria-live="polite">
-            <strong>操作ガイド</strong>
-            <p>{guide.hint}</p>
-          </div>
-        )}
-        <div className="delivery-actions">
-          <button
-            className={actionStyle("past")}
-            disabled={busy}
-            onClick={() => void seedPast()}
-          >
-            {working === "past" ? "前日分を準備中…" : "前日分の架空打刻を用意"}
-          </button>
-          <button
-            className={actionStyle("delivery")}
-            disabled={busy}
-            onClick={() => void sendOnce()}
-          >
-            {working === "delivery" ? "送信中…" : "模擬送信を1回実行"}
-          </button>
-          <button
-            className={actionStyle("sync")}
-            disabled={busy}
-            onClick={() => void synchronize()}
-          >
-            {working === "sync" ? "名簿を同期中…" : "架空の月初名簿を同期"}
-          </button>
+
+      <div className="delivery-controls">
+        <div className="delivery-feedback" ref={feedback}>
+          {resource.kind === "loading" && (
+            <p role="status">前回の送信結果を確認しています。</p>
+          )}
+          {resource.kind === "error" && !run && !unconfirmed && (
+            <Failure
+              code={resource.code}
+              retry={retry}
+              resetAccount={resetAccount}
+            />
+          )}
+          {notice && (
+            <p
+              className={
+                notice.next ? "notice notice-success" : "notice notice-quiet"
+              }
+              role="status"
+            >
+              {notice.text}
+            </p>
+          )}
+
+          {result && (
+            <BatchResult
+              result={result}
+              beforeSync={notice?.next === "submit"}
+            />
+          )}
+          {error && <Failure code={error} resetAccount={resetAccount} />}
+          {(unconfirmed || (result && inProgress(result))) && (
+            <div className="notice">
+              <p>
+                別のタブで操作した分も含め、最後に送ったときの結果を確認できます。
+              </p>
+              <button
+                className="button button-secondary"
+                disabled={busy}
+                onClick={refreshLatest}
+              >
+                最新の送信結果を確認
+              </button>
+            </div>
+          )}
+          {guide && (
+            <div className="delivery-hint" aria-live="polite">
+              <div>
+                <strong>
+                  {guide.action === "past"
+                    ? "新入社員の打刻で試す"
+                    : "次の操作"}
+                </strong>
+                <p>{guide.hint}</p>
+              </div>
+              {showPreparation && pastCheckIn}
+              {!guide.action && historyLink}
+            </div>
+          )}
         </div>
-        {notice && (
-          <p
-            className={
-              notice.next ? "notice notice-success" : "notice notice-quiet"
-            }
-            role="status"
-          >
-            {notice.text}
-          </p>
-        )}
+        <div className="delivery-actions">
+          <section className="card transfer" aria-labelledby="roster-title">
+            <div className="direction">
+              <Icon name="download" /> ZAC<span className="sr-only">から</span>
+              <Icon name="arrow" />
+              出社ノート<span className="sr-only">へ</span>
+            </div>
+            <h2 id="roster-title">社員名簿の取り込み</h2>
+            <p>
+              月初に社員と部署の情報を取り込みます。入社初日の打刻も、本人の履歴に引き継ぎます。
+            </p>
+            <button
+              className={actionStyle("sync")}
+              disabled={busy}
+              onClick={() => void synchronize()}
+            >
+              {working === "sync" ? "取り込み中…" : "社員名簿を取り込む"}
+            </button>
+          </section>
+          <section className="card transfer" aria-labelledby="send-title">
+            <div className="direction">
+              <Icon name="send" /> 出社ノート
+              <span className="sr-only">から</span>
+              <Icon name="arrow" />
+              ZAC<span className="sr-only">へ</span>
+            </div>
+            <h2 id="send-title">出社打刻の送信</h2>
+            <p>
+              社員番号と打刻日時を送ります。保留していた打刻も、元の日時でまとめて送れます。
+            </p>
+            <button
+              className={actionStyle("delivery")}
+              disabled={busy}
+              onClick={() => void sendOnce()}
+            >
+              {working === "delivery" ? "送信中…" : "打刻を送る"}
+            </button>
+          </section>
+        </div>
+        <p className="demo-disclaimer">
+          <Icon name="info" />
+          デモでは架空の名簿と送信先を使います。実際のZACには接続しません。
+        </p>
       </div>
-      {resource.kind === "loading" && (
-        <p role="status">送信履歴を確認しています。</p>
-      )}
-      {resource.kind === "error" && !run && !unconfirmed && (
-        <Failure
-          code={resource.code}
-          retry={retry}
-          resetAccount={resetAccount}
-        />
-      )}
-      {result && (
-        <BatchResult result={result} beforeSync={notice?.next === "submit"} />
+      {guide?.action && historyLink}
+      {!showPreparation && (
+        <details className="delivery-preparation">
+          <summary>デモ用の打刻を追加するには</summary>
+          <p>
+            新入社員が今日の打刻を済ませ、社員番号がまだ分からない間だけ、前日の打刻を1件追加できます。
+          </p>
+          {pastCheckIn}
+        </details>
       )}
       {!result && !unconfirmed && resource.kind === "success" && (
         <p className="delivery-empty">
-          まだ模擬送信を実行していません。実行後に保留・送信試行・受理の件数がここに表示されます。
+          まだ打刻を送っていません。送信後は、送った件数と保留の件数を確認できます。
         </p>
       )}
-      {error && <Failure code={error} resetAccount={resetAccount} />}
-      {(unconfirmed || (result && inProgress(result))) && (
-        <div className="notice">
-          <p>別のタブでの実行も含め、保存済みの最新1回を表示します。</p>
-          <button
-            className="button button-secondary"
-            disabled={busy}
-            onClick={refreshLatest}
-          >
-            最新の送信結果を確認
-          </button>
-        </div>
-      )}
-      {result &&
-        result.outcome === "completed" &&
-        result.waitingForMemberCode === 0 &&
-        !error && (
-          <button
-            className={
-              result.submitted > 0
-                ? "text-button delivery-return"
-                : "button delivery-return"
-            }
-            disabled={busy || !viewNewHireHistory}
-            onClick={viewNewHireHistory}
-          >
-            新入社員に切り替えて履歴を見る
-          </button>
-        )}
     </section>
   );
 }
@@ -294,15 +363,15 @@ function resultLabel(result: Result) {
     case "already_running":
       return "別の送信処理が進行中です";
     case "running":
-      return "模擬送信を実行中です";
+      return "打刻を送信中です";
     case "outcome_unknown":
-      return "受け取りを確認できない打刻があります";
+      return "ZACに届いたか確認できない打刻があります";
     case "completed_with_errors":
       return "送信できなかった打刻があります";
     case "completed":
-      if (result.submitted > 0) return "模擬送信が完了しました";
+      if (result.submitted > 0) return "打刻を送りました";
       if (result.waitingForMemberCode > 0)
-        return "社員コードが未確定の打刻を保留しました";
+        return "社員番号が分かるまで、打刻の送信を保留します";
       return "追加で送信する打刻はありません";
     default:
       return "送信結果を確認してください";
@@ -319,50 +388,61 @@ function BatchResult({
   const attention = result.outcome !== "completed" && !inProgress(result);
   return (
     <section
-      className="card delivery-result"
+      className={
+        beforeSync ? "card delivery-result previous" : "card delivery-result"
+      }
       role="status"
-      aria-label="模擬送信結果"
+      aria-label="打刻の送信結果"
     >
-      <h2>{beforeSync ? "名簿同期前の送信結果" : "直近の送信結果"}</h2>
+      <h2>{beforeSync ? "名簿を取り込む前の送信結果" : "直近の送信結果"}</h2>
       <p
-        className={attention ? "result-title result-attention" : "result-title"}
+        className={
+          attention
+            ? "result-title result-attention"
+            : result.waitingForMemberCode > 0 && result.submitted === 0
+              ? "result-title result-hold"
+              : "result-title"
+        }
       >
-        {resultLabel(result)}
+        {beforeSync &&
+        result.waitingForMemberCode > 0 &&
+        result.submitted === 0 &&
+        result.outcome === "completed"
+          ? "社員番号が分からなかったため、送信を保留しました"
+          : resultLabel(result)}
       </p>
       {inProgress(result) ? (
-        <p>実行結果が確定してから件数を表示します。</p>
+        <p>処理が終わると件数を確認できます。</p>
       ) : (
         <>
           <ul className="delivery-counts">
             <li>
-              社員コード未確定で保留:{" "}
-              <strong>{result.waitingForMemberCode}件</strong>
+              保留 <strong>{result.waitingForMemberCode}件</strong>
             </li>
             <li>
-              送信試行: <strong>{result.submitted}件</strong>
+              送信 <strong>{result.submitted}件</strong>
             </li>
             <li>
-              受理: <strong>{result.succeeded}件</strong>
+              受け付け済み <strong>{result.succeeded}件</strong>
             </li>
           </ul>
           <p className="delivery-note">
             {result.submitted === 0 && result.waitingForMemberCode > 0
-              ? "保留した打刻は送信していません。再試行の回数も増えません。"
-              : "送信試行は、今回の要求に含めた打刻の件数です。過去の試行は含みません。"}
+              ? "保留中の打刻は送っていません。送信の失敗にも数えません。"
+              : "今回送った打刻のうち、新たに登録できた件数を「受け付け済み」に表示しています。"}
           </p>
-          <ul className="delivery-breakdown">
-            <li>送信対象: {result.selected}件</li>
-            <li>要求に含めた行: {result.submitted}件</li>
-            <li>ZAC側に既存: {result.alreadyRecorded}件</li>
-            <li>
-              再試行可能 / 上限停止: {result.retryableFailures} /{" "}
-              {result.retryExhausted}件
-            </li>
-            <li>
-              結果不確定 / 未送信: {result.outcomeUnknown} /{" "}
-              {result.notSubmitted}件
-            </li>
-          </ul>
+          <details className="delivery-breakdown">
+            <summary>送信結果の内訳</summary>
+            <ul>
+              <li>送信対象 {result.selected}件</li>
+              <li>実際に送った打刻 {result.submitted}件</li>
+              <li>送信先に記録済み {result.alreadyRecorded}件</li>
+              <li>再送できる打刻 {result.retryableFailures}件</li>
+              <li>失敗が続き再送停止 {result.retryExhausted}件</li>
+              <li>受け付けたか不明 {result.outcomeUnknown}件</li>
+              <li>送信できなかった打刻 {result.notSubmitted}件</li>
+            </ul>
+          </details>
         </>
       )}
     </section>

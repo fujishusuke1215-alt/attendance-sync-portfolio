@@ -16,12 +16,12 @@ const actions: Record<string, string> = {
   event_organizer_revoke: "イベント担当者権限の解除",
   view_grant: "部署の閲覧範囲の付与",
   view_revoke: "部署の閲覧範囲の解除",
-  recovery_grant: "開発DBでの管理者復旧",
+  recovery_grant: "開発環境での管理者権限の復旧",
   employee_deactivated: "社員の無効化",
   employee_reactivated: "社員の再有効化",
-  sync_scope_grant: "組織同期による閲覧範囲の付与",
-  sync_scope_revoke: "組織同期による閲覧範囲の解除",
-  organization_sync: "組織同期の実行",
+  sync_scope_grant: "名簿の取り込みによる閲覧範囲の追加",
+  sync_scope_revoke: "名簿の取り込みによる閲覧範囲の解除",
+  organization_sync: "社員名簿の取り込み",
 };
 
 const outcomes: Record<string, string> = {
@@ -107,7 +107,7 @@ function AuditResults({
                   <div>
                     <dt>操作者</dt>
                     <dd>
-                      {entry.actorName ?? entry.actorId ?? "開発DBの運用担当"}
+                      {entry.actorName ?? entry.actorId ?? "開発環境の担当者"}
                     </dd>
                   </div>
                   <div>

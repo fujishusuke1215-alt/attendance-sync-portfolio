@@ -16,7 +16,8 @@ export function EventReceiptPanel({
       className="card punch-card event-receipt"
       aria-label="イベント出席受付"
     >
-      <h2>イベント出席受付</h2>
+      <h2>イベントの出席受付</h2>
+      <p>イベントへの出席と出社の打刻は別々に記録します。</p>
       {feedback.kind === "sending" ? (
         <p role="status">出席を記録しています。</p>
       ) : feedback.kind === "error" ? (
@@ -30,7 +31,7 @@ export function EventReceiptPanel({
           <strong>
             {feedback.kind === "created"
               ? "イベントの出席を記録しました"
-              : "今日は出席受付済みです"}
+              : "このイベントには今日すでに出席しています"}
           </strong>
           <p>
             {feedback.record.seriesName} ／ {feedback.record.occurrenceName}

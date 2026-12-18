@@ -1,3 +1,4 @@
+import { Icon } from "../Icon";
 import { Failure } from "../Failure";
 import { DemoIntroduction } from "./DemoIntroduction";
 import { employees, type Employee } from "./demoAccounts";
@@ -29,112 +30,119 @@ export function AccountChoice({
       className={guided ? "demo-entry demo-home" : "card intro demo-entry"}
       aria-labelledby="demo-entry-title"
     >
-      {qrScope && <span className="tag tag-quiet">QRから開いています</span>}
-      <h1 id="demo-entry-title">
-        {qrScope ? "利用する社員を選ぶ" : "出社ノートを試す"}
-      </h1>
-      <p>
-        {qrScope === "event"
-          ? "社員を選ぶと、疑似ログイン後にイベントの出席を記録します。"
-          : qrScope === "office"
-            ? "社員を選ぶと、疑似ログイン後にその社員の出社を自動で記録します。"
-            : publicDemo
-              ? "アカウント登録は不要です。架空の社員を切り替えて、役割ごとの画面を操作できます。"
-              : "架空の社員を選ぶと、本人の出社状況や権限に応じたメニューを確認できます。"}
-      </p>
-
-      {guided && (
-        <div className="demo-quickstart">
+      {guided ? (
+        <>
           <DemoIntroduction>
-            <button
-              className="button"
-              disabled={disabled}
-              onClick={startOfficeCheckIn}
-            >
-              {startingOffice
-                ? "打刻体験を準備しています…"
-                : "新入社員として出社を記録"}
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 20 20"
-                fill="none"
-                aria-hidden="true"
-              >
-                <path
-                  d="M3 10h13m-5-5 5 5-5 5"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
-          </DemoIntroduction>
-          <article className="demo-role">
-            <h2>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <rect x="9" y="3" width="6" height="5" rx="1" />
-                <path d="M12 8v4m-7 4v-4h14v4" />
-                <rect x="2" y="16" width="6" height="5" rx="1" />
-                <rect x="16" y="16" width="6" height="5" rx="1" />
-              </svg>
-              出勤状況を比較
-            </h2>
-            <p>担当部署を切り替えて、閲覧できる社員の違いを確認します。</p>
-            <div className="demo-role-actions">
+            <div className="hero-action">
               <button
-                className="button button-secondary"
+                className="button"
                 disabled={disabled}
-                onClick={() => void select("scoped-admin", "attendance")}
+                onClick={startOfficeCheckIn}
               >
-                品質保証部の担当者
+                {startingOffice ? "打刻の準備中…" : "新入社員として打刻を試す"}
+                <Icon name="arrow" />
               </button>
-              <button
-                className="button button-secondary"
-                disabled={disabled}
-                onClick={() => void select("manager", "attendance")}
-              >
-                法人営業部長
-              </button>
+              <span>
+                <Icon name="clock" /> 約2分
+              </span>
             </div>
-          </article>
-          <article className="demo-role">
-            <h2>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <rect x="3" y="5" width="18" height="16" rx="3" />
-                <path d="M8 3v4m8-4v4M3 10h18m-12 5 2 2 4-4" />
-              </svg>
-              イベントとCSVを確認
-            </h2>
-            <p>開催日ごとに出席者を確認し、欠席者を含むCSVを出力できます。</p>
-            <button
-              className="button button-secondary"
-              disabled={disabled}
-              onClick={() => void select("organizer", "attendance")}
-            >
-              イベント担当者で開く
-            </button>
-          </article>
-          <article className="demo-role">
-            <h2>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="m12 2 8 3v6c0 5-3 8-8 11-5-3-8-6-8-11V5Zm-3.5 10 2.5 2.5 5-5" />
-              </svg>
-              管理機能を見る
-            </h2>
-            <p>
-              権限の変更と監査、QRの発行・印刷、組織同期や模擬送信を試せます。
-            </p>
-            <button
-              className="button button-secondary"
-              disabled={disabled}
-              onClick={() => void select("admin", "permissions")}
-            >
-              管理者として開く
-            </button>
-          </article>
-        </div>
+            <p className="hero-caption">デモでは、登録もカメラも不要です。</p>
+          </DemoIntroduction>
+
+          <section className="demo-story" aria-labelledby="story-title">
+            <h2 id="story-title">名簿に載る前でも打刻できます</h2>
+            <ol>
+              <li>
+                <span>1</span>入社初日に打刻
+              </li>
+              <li>
+                <span>2</span>管理者がZACから名簿を取り込む
+              </li>
+              <li>
+                <span>3</span>初日の打刻もZACに送る
+              </li>
+            </ol>
+          </section>
+          <section aria-labelledby="other-features">
+            <h2 id="other-features">ほかの機能を試す</h2>
+            <div className="role-grid">
+              <article className="demo-role">
+                <h3>
+                  <Icon name="team" /> 部署の出勤状況
+                </h3>
+                <p>
+                  担当部署の社員が何時に出社したかを、日付を選んで確認できます。
+                </p>
+                <div className="demo-role-actions">
+                  <button
+                    className="button button-secondary"
+                    disabled={disabled}
+                    onClick={() => void select("manager", "attendance")}
+                  >
+                    法人営業部を見る
+                  </button>
+                  <button
+                    className="button button-secondary"
+                    disabled={disabled}
+                    onClick={() => void select("scoped-admin", "attendance")}
+                  >
+                    品質保証部を見る
+                  </button>
+                </div>
+              </article>
+              <article className="demo-role">
+                <h3>
+                  <Icon name="calendar" /> 社内イベントの出欠
+                </h3>
+                <p>
+                  当日の出席者を一覧で確認し、欠席者を含む出欠表をCSVで保存できます。
+                </p>
+                <button
+                  className="button button-secondary"
+                  disabled={disabled}
+                  onClick={() => void select("organizer", "attendance")}
+                >
+                  イベント担当者として開く
+                  <Icon name="arrow" />
+                </button>
+              </article>
+              <article className="demo-role">
+                <h3>
+                  <Icon name="settings" /> QR発行と権限設定
+                </h3>
+                <p>
+                  掲示用のQRコードを作成したり、社員ごとに閲覧できる部署を設定したりできます。
+                </p>
+                <button
+                  className="button button-secondary"
+                  disabled={disabled}
+                  onClick={() => void select("admin", "permissions")}
+                >
+                  管理者として開く
+                  <Icon name="arrow" />
+                </button>
+              </article>
+            </div>
+          </section>
+        </>
+      ) : (
+        <>
+          {qrScope && (
+            <span className="tag tag-quiet">
+              {qrScope === "office" ? "出社用QRコード" : "イベント用QRコード"}
+            </span>
+          )}
+          <h1 id="demo-entry-title">
+            {qrScope ? "利用する社員を選ぶ" : "出社ノートを試す"}
+          </h1>
+          <p>
+            {qrScope === "event"
+              ? "選んだ社員としてログインし、イベントへの出席を自動で記録します。出社の打刻は行いません。"
+              : qrScope === "office"
+                ? "選んだ社員としてログインし、出社時刻を自動で記録します。"
+                : "架空の社員を選ぶと、その人の打刻履歴や役割に応じたメニューが開きます。"}
+          </p>
+        </>
       )}
       {experienceError && <Failure code={experienceError} />}
 
@@ -142,9 +150,7 @@ export function AccountChoice({
         className="demo-account-list"
         open={!publicDemo || Boolean(qrScope)}
       >
-        <summary>
-          {qrScope ? "架空の社員を選ぶ" : "すべての架空アカウントから選ぶ"}
-        </summary>
+        <summary>{qrScope ? "架空の社員を選ぶ" : "社員を一覧から選ぶ"}</summary>
         <div className="employee-grid">
           {(Object.keys(employees) as Employee[]).map((employee) => (
             <button
@@ -169,8 +175,8 @@ export function AccountChoice({
       {(busy || startingOffice) && (
         <p className="loading" role="status">
           {startingOffice
-            ? "現在有効な出社QRを準備しています。"
-            : "疑似ログインしています。"}
+            ? "出社用のQRコードを確認しています。"
+            : "選んだ社員に切り替えています。"}
         </p>
       )}
     </section>

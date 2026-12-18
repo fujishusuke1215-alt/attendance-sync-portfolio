@@ -274,10 +274,13 @@ test("granting and revoking event organizer access updates both downloads and ke
     await expect(button("イベント作成・QR管理")).toHaveCount(0);
     for (const [label, filename] of [
       [
-        "CSVダウンロード",
+        "この日の出欠をCSVで保存",
         "event-attendance-" + id + "-" + date.replaceAll("-", "") + ".csv",
       ],
-      ["全日程のCSVダウンロード", "event-attendance-series-" + series + ".csv"],
+      [
+        "シリーズ全日程の出欠をCSVで保存",
+        "event-attendance-series-" + series + ".csv",
+      ],
     ]) {
       const pending = viewer.waitForEvent("download");
       await button(label).click();
@@ -305,7 +308,7 @@ test("granting and revoking event organizer access updates both downloads and ke
       (response) =>
         response.url().endsWith("/api/v1/me") && response.status() === 200,
     );
-    await button("全日程のCSVダウンロード").click();
+    await button("シリーズ全日程の出欠をCSVで保存").click();
     await denied;
     await profile;
     await expect(
@@ -314,7 +317,7 @@ test("granting and revoking event organizer access updates both downloads and ke
       ),
     ).toBeVisible();
     await expect(button("イベント管理")).toHaveCount(0);
-    await expect(button("全日程のCSVダウンロード")).toHaveCount(0);
+    await expect(button("シリーズ全日程の出欠をCSVで保存")).toHaveCount(0);
     await expect(all).toHaveCount(0);
     const scoped = viewer.getByRole("region", { name: "選択日のイベント出席" });
     await expect(scoped.getByText("社員A", { exact: true })).toBeVisible();
@@ -377,7 +380,7 @@ test("a live organizer-only session closes the event screen after a daily reques
       viewer.getByRole("button", { name: "出欠管理", exact: true }),
     ).toHaveCount(0);
     await expect(
-      viewer.getByRole("heading", { name: "イベント出席" }),
+      viewer.getByRole("heading", { name: "社内イベントの出席者" }),
     ).toHaveCount(0);
     await expect(viewer.locator(".identity strong")).toHaveText(
       "イベント担当者",

@@ -110,10 +110,10 @@ test("a combined viewer sees scoped attendance in the team tab and all present e
   await expect(eventArea.getByText("技術本部")).toHaveCount(0);
   await expect(eventArea.getByText("社員B", { exact: true })).toHaveCount(0);
   await expect(
-    eventArea.getByText("この日の担当範囲内に出席者はいません。"),
+    eventArea.getByText("この日は担当部署からの出席者はいません。"),
   ).toBeVisible();
-  await expect(button(page, "CSVダウンロード")).toHaveCount(0);
-  await expect(button(page, "全日程のCSVダウンロード")).toHaveCount(0);
+  await expect(button(page, "この日の出欠をCSVで保存")).toHaveCount(0);
+  await expect(button(page, "シリーズ全日程の出欠をCSVで保存")).toHaveCount(0);
   expect(eventRequests).toEqual([]);
 
   await tabs.getByRole("button", { name: "イベント管理" }).click();
@@ -139,7 +139,7 @@ test("a combined viewer sees scoped attendance in the team tab and all present e
     everyone.getByRole("listitem").filter({ hasText: "社員D" }),
   ).toContainText("営業企画部");
   expect(eventRequests).toContain("/api/v1/event-attendance/occurrences/" + id);
-  const downloadButton = button(page, "CSVダウンロード");
+  const downloadButton = button(page, "この日の出欠をCSVで保存");
   const downloaded = page.waitForEvent("download");
   await downloadButton.click();
   const csv = await downloaded;
@@ -193,7 +193,7 @@ test("a series download uses the selected series and preserves Japanese and the 
   await signIn(page, "イベント担当者");
   await button(page, "出欠管理").click();
   const series = page.getByRole("combobox", { name: "シリーズ", exact: true });
-  const downloadButton = button(page, "全日程のCSVダウンロード");
+  const downloadButton = button(page, "シリーズ全日程の出欠をCSVで保存");
   await series.selectOption({ label: "架空の勉強会" });
   const filePromise = page.waitForEvent("download");
   await downloadButton.click();

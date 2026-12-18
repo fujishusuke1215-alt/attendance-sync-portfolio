@@ -191,7 +191,8 @@ export function QrBackgrounds({
     <fieldset disabled={busy}>
       <legend>背景画像</legend>
       <p>
-        PNG・JPEG、各5 MiBまで。各辺{limits.maxSide}px、合計1,600万画素まで。
+        PNG・JPEG（5 MiB以下、縦横それぞれ{limits.maxSide}
+        px以下、合計1,600万画素まで）。登録後に「使用する背景」から選んでください。
       </p>
       <label>
         登録する画像の名前
@@ -207,7 +208,7 @@ export function QrBackgrounds({
         />
       </label>
       {file && !accepted && (
-        <p role="alert">PNG・JPEGの5 MiB以下の画像を選んでください。</p>
+        <p role="alert">5 MiB以下のPNGまたはJPEGを選んでください。</p>
       )}
       <button
         type="button"

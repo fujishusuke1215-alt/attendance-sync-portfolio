@@ -1,4 +1,5 @@
 import { dateLabel, timeLabel } from "../calendar";
+import { Icon } from "../Icon";
 import { Failure } from "../Failure";
 import type { Employee } from "../identity/demoAccounts";
 import { useResource } from "../useResource";
@@ -51,7 +52,7 @@ function PunchStatus({
 }) {
   return (
     <section className="card punch-card">
-      <h1>QRで出社打刻</h1>
+      <h1>出社用QRコードの読み取り結果</h1>
       {feedback.kind === "sending" ? (
         <p role="status">出社を記録しています。</p>
       ) : feedback.kind === "error" ? (
@@ -63,6 +64,7 @@ function PunchStatus({
       ) : (
         <div className="notice notice-success" role="status">
           <strong>
+            <Icon name="check" />
             {feedback.kind === "created"
               ? "出社を記録しました"
               : "今日は打刻済みです"}
@@ -128,8 +130,8 @@ function TodayCard({
               <span className="tag tag-quiet">未打刻</span>
               <p>
                 {publicDemo
-                  ? "打刻を試すには、入口へ戻り「新入社員として出社を記録」を選びます。"
-                  : "掲示QRをスマートフォンの標準カメラで読み取ってください。"}
+                  ? "「社員を切り替える」から「新入社員として打刻を試す」を選ぶと、出社の打刻を体験できます。"
+                  : "職場の出社用QRコードをスマートフォンのカメラで読み取ってください。"}
               </p>
             </div>
           )}

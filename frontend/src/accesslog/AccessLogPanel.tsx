@@ -117,8 +117,7 @@ export function AccessLogPanel({
     >
       <h1 id="access-log-title">入館照合</h1>
       <p>
-        出勤管理と同じ担当範囲で、社員ごとの打刻と最初の入館時刻を照合します。
-        元CSVとカード番号は保存しません。
+        担当部署の社員ごとに、出社の打刻とその日最初に入館した時刻を比べます。片方だけ記録がある日や、入館より1分以上早く打刻した日が分かります。
       </p>
 
       {canImport && (
@@ -127,10 +126,13 @@ export function AccessLogPanel({
             className="access-log-upload"
             onSubmit={(event) => void submit(event)}
           >
-            <h2>入館履歴の取込</h2>
+            <h2>入館記録を取り込む</h2>
             <p>
-              CSVのみ（UTF-8またはShift_JIS、20
-              MiB以下）。対象期間は毎月1〜10日、11〜20日、21日〜月末です。
+              1〜10日、11〜20日、21日〜月末のいずれかの期間のCSVを使います。同じ期間の再取り込みで、前の記録を置き換えます。
+            </p>
+            <p className="field-help">
+              UTF-8またはShift_JISのCSV（20
+              MiBまで）を選んでください。ファイル自体やカード番号は保存しません。架空のデータだけを使用してください。
             </p>
             {publicDemo && (
               <button
@@ -162,7 +164,7 @@ export function AccessLogPanel({
               type="submit"
               disabled={!file || isUploading}
             >
-              {isUploading ? "取込中…" : "CSVを取り込む"}
+              {isUploading ? "取り込み中…" : "CSVを取り込む"}
             </button>
             {file && (
               <p role="status">
@@ -230,7 +232,7 @@ export function AccessLogPanel({
                     </span>
                     <span>
                       {item.uploadedByName} ·{" "}
-                      {formatImportedAt(item.uploadedAt)}（JST）
+                      {formatImportedAt(item.uploadedAt)}（日本時間）
                     </span>
                   </article>
                 ))}
@@ -246,14 +248,17 @@ export function AccessLogPanel({
 
       {!canView ? (
         <p className="notice" role="status">
-          照合結果を閲覧するには、出勤管理と同じ部署の閲覧範囲が必要です。管理者権限だけでは全社員の結果を閲覧できません。
+          照合結果を閲覧するには、担当部署の閲覧権限が必要です。管理者権限だけでは閲覧できません。
         </p>
       ) : (
         <section
           className="access-log-results"
           aria-labelledby="access-log-results-title"
         >
-          <h2 id="access-log-results-title">打刻との照合結果</h2>
+          <h2 id="access-log-results-title">打刻と入館記録を比べる</h2>
+          <p className="field-help">
+            開始日と終了日を含む62日以内で指定してください。入館記録を取り込んだ期間のうち、土日と登録済みの休日を除いて照合します。
+          </p>
           <form
             className="team-date-controls"
             onSubmit={(event) => {
@@ -311,7 +316,7 @@ export function AccessLogPanel({
                 {result.coveredPeriods.length
                   ? `取込済み期間: ${result.coveredPeriods.map((period) => `${period.periodStart} ～ ${period.periodEnd}`).join("、")}`
                   : "指定期間に有効な入館履歴はありません。"}
-                {" · JST · 土日と登録済み休日を除外"}
+                {"（日本時間）"}
               </p>
               <div
                 className="access-log-filters"
@@ -328,7 +333,7 @@ export function AccessLogPanel({
                           : counts[value];
                     const label =
                       value === "mismatch"
-                        ? `ズレのみ（${count}）`
+                        ? `違いがあるもの（${count}）`
                         : value === "all"
                           ? `すべて（${count}）`
                           : `${statusLabels[value]}（${count}）`;

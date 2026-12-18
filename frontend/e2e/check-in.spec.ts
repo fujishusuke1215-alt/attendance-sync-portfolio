@@ -44,7 +44,9 @@ test("a new identity does not inherit a stale employee email before snapshot lin
   await page.goto(activeQr.link);
   await page.getByRole("button", { name: "架空の新入社員" }).click();
   await expect(
-    page.getByText("ZAC連携待ちです。出社打刻と本人の履歴のみ利用できます。"),
+    page.getByText(
+      "社員名簿との照合が済むまでは、出社打刻と自分の履歴だけを利用できます。",
+    ),
   ).toBeVisible();
   await expect(page.getByText("出社を記録しました")).toBeVisible();
   const originalTime = (await resultTime(page).getAttribute("datetime"))!;
@@ -101,7 +103,9 @@ test("a new identity does not inherit a stale employee email before snapshot lin
 
   await page.reload();
   await expect(
-    page.getByText("ZAC連携待ちです。出社打刻と本人の履歴のみ利用できます。"),
+    page.getByText(
+      "社員名簿との照合が済むまでは、出社打刻と自分の履歴だけを利用できます。",
+    ),
   ).toHaveCount(0);
   await page.getByRole("button", { name: "月別履歴" }).click();
   await expect(page.locator(".records li")).toHaveCount(1);

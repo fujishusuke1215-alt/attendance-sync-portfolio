@@ -4,6 +4,7 @@ import { Dashboard } from "./Dashboard";
 import { AccountChoice, type DemoStartView } from "./identity/AccountChoice";
 import { PreparingDemo } from "./identity/DemoIntroduction";
 import { employees, isEmployee, type Employee } from "./identity/demoAccounts";
+import { Icon } from "./Icon";
 import { Failure } from "./Failure";
 import {
   qrPath,
@@ -52,8 +53,9 @@ export function App() {
         <div className="brand">
           <span className="brand-mark" aria-hidden="true" />
           <span>出社ノート</span>
+          <span className="brand-purpose">QR打刻と社内イベントの出欠管理</span>
         </div>
-        <span className="mode">架空データデモ</span>
+        <span className="mode">デモ版</span>
       </header>
       <EntrySession
         key={navigation.revision}
@@ -64,8 +66,8 @@ export function App() {
         restartEntry={restartEntry}
       />
       <footer>
-        <span>架空の社員を使ったデモです。</span>
-        <span>実際のEntra IDやZACには接続しません。</span>
+        <span>架空の社員と部署でお試しいただけます。</span>
+        <span>実際のZACや会社のアカウントには接続しません。</span>
       </footer>
     </div>
   );
@@ -260,7 +262,7 @@ function EntrySession({
     if (changing.current || feedback?.kind === "sending") return;
     if (
       !window.confirm(
-        "このブラウザーのデモ領域を終了して初期状態に戻します。出社・出席・権限・監査・QR・送信結果は削除され、以前のQRも使えなくなります。続けますか？",
+        "このブラウザーのデモを最初からやり直しますか？\n打刻、出席、権限の変更、操作履歴、送信結果はすべて消え、発行したQRコードも使えなくなります。",
       )
     )
       return;
@@ -313,6 +315,11 @@ function EntrySession({
   const employee = screen.kind === "ready" ? screen.employee : null;
   const resetAccount = () => void changeEmployee(null);
 
+  // A role may be chosen far down the list on a phone. Show the new role first.
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [employee]);
+
   return (
     <main id="main-content" tabIndex={-1}>
       {failure && !(screen.kind === "ready" && employee === null) && (
@@ -324,12 +331,12 @@ function EntrySession({
           <PreparingDemo />
         ) : (
           <p role="status" className="card demo-loading">
-            セッションを確認しています。画面を閉じずにお待ちください。
+            ログイン状況を確認しています。このままお待ちください。
           </p>
         ))}
       {screen.kind === "blocked" && (
         <section className="card intro">
-          <h1>出社ノートに接続</h1>
+          <h1>出社ノートを開けませんでした</h1>
           <Failure
             code={screen.code}
             retry={
@@ -350,16 +357,14 @@ function EntrySession({
           className="card intro demo-resume"
           aria-labelledby="resume-title"
         >
-          <span className="tag tag-quiet">
-            このブラウザーに前回のデモがあります
-          </span>
+          <span className="tag tag-quiet">デモの再開</span>
           <h1 id="resume-title">前回の続きから試しますか？</h1>
           <p>
-            このブラウザーで続きから開けるのは初回起動から最長24時間です。別のブラウザーの利用者とは分離されています。
+            このブラウザーには前回試した打刻や設定が残っています。最初にデモを開いてから24時間以内は、続きから試せます。
           </p>
           {!screen.currentSampleData && (
             <p className="notice notice-quiet" role="status">
-              デモ内容が更新されています。現在の記録を保ったまま続けるか、初期状態に戻して新しい比較データを使えます。
+              デモ内容が更新されています。新しいサンプルを使う場合は「初期状態から始める」を選んでください。前回の記録は消えます。
             </p>
           )}
           <div className="demo-quickstart-actions">
@@ -394,7 +399,7 @@ function EntrySession({
               {employees[employee].initials}
             </span>
             <div>
-              <span className="identity-label">利用中の架空社員</span>
+              <span className="identity-label">現在の役割</span>
               <strong>{employees[employee].name}</strong>
             </div>
             <button
@@ -402,6 +407,7 @@ function EntrySession({
               disabled={busy || feedback?.kind === "sending"}
               onClick={resetAccount}
             >
+              <Icon name="swap" />
               社員を切り替える
             </button>
           </div>
@@ -434,16 +440,19 @@ function EntrySession({
       )}
       {screen.kind === "ready" && screen.publicDemo === true && (
         <details className="demo-session-actions">
-          <summary>デモ領域について</summary>
+          <summary>デモの保存期間とリセット</summary>
+          <p>
+            デモの記録はブラウザーごとに分かれています。最初に開いてから最長24時間は、同じブラウザーで再開できます。
+          </p>
           {initializationMillis > 0 && employee === null && (
             <p className="notice notice-quiet" role="status">
-              このデモ領域を準備しました（約
+              このブラウザー用のデータを準備しました（約
               {Math.max(1, Math.round(initializationMillis / 1000))}秒）。
             </p>
           )}
           {!screen.currentSampleData && (
             <p className="notice notice-quiet" role="status">
-              以前のデモ領域を続けています。新しい比較データを使う場合は「初期状態に戻す」を選んでください。
+              前回のデータで再開しました。新しいサンプルで試すには、デモを初期状態に戻してください。
             </p>
           )}
           <button
@@ -451,7 +460,7 @@ function EntrySession({
             disabled={busy || startingOffice || feedback?.kind === "sending"}
             onClick={() => void resetDemo()}
           >
-            体験を終了して初期状態に戻す
+            デモを初期状態に戻す
           </button>
         </details>
       )}

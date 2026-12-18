@@ -31,7 +31,7 @@ test("a slow first visit explains the demo without issuing a QR or recording a p
       "このままお待ちください",
     );
     await expect(
-      page.getByRole("heading", { name: /初日の出社を記録/ }),
+      page.getByRole("heading", { name: /スマホで出社打刻/ }),
     ).toBeVisible();
     await expect(page.getByRole("button")).toHaveCount(0);
     for (const width of [1366, 360]) {
@@ -51,7 +51,7 @@ test("a slow first visit explains the demo without issuing a QR or recording a p
     await session;
   }
   await expect(
-    page.getByRole("button", { name: "新入社員として出社を記録" }),
+    page.getByRole("button", { name: "新入社員として打刻を試す" }),
   ).toBeVisible();
   await expect(page.getByText(/このままお待ちください/)).toHaveCount(0);
   expect(writes).toEqual([]);
@@ -111,9 +111,9 @@ test("older workspace data offers resume or an explicit reset", async ({
     page.getByRole("button", { name: "初期状態から始める" }).click(),
   ]);
   await expect(
-    page.getByRole("heading", { name: "出社ノートを試す" }),
+    page.getByRole("heading", { name: "ほかの機能を試す" }),
   ).toBeVisible();
-  await expect(page.getByText(/以前のデモ領域を続けています/)).toHaveCount(0);
+  await expect(page.getByText(/前回のデータで再開しました/)).toHaveCount(0);
 });
 
 test("fixed browser entry, empty state, QR, resume and reset", async ({
@@ -122,11 +122,29 @@ test("fixed browser entry, empty state, QR, resume and reset", async ({
   await page.setViewportSize({ width: 390, height: 844 });
   await beginFreshWorkspace(page);
   await expect(
-    page.getByRole("heading", { name: "出社ノートを試す" }),
+    page.getByRole("heading", { name: "ほかの機能を試す" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "新入社員として出社を記録" }),
+    page.getByRole("button", { name: "新入社員として打刻を試す" }),
   ).toBeVisible();
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { level: 1 })).toContainText(
+    "スマホで出社打刻",
+  );
+  await expect(main).toContainText("勤怠管理システム「ZAC」");
+  await expect(main).toContainText("社内イベントの出席");
+  const illustration = main.locator(".arrival-art");
+  await expect(illustration).toBeVisible();
+  await expect
+    .poll(() =>
+      illustration.evaluate((image: HTMLImageElement) => image.naturalWidth),
+    )
+    .toBeGreaterThan(0);
+  const artResponse = await page.request.get(
+    (await illustration.getAttribute("src"))!,
+  );
+  expect(artResponse.status()).toBe(200);
+  expect(artResponse.headers()["content-type"]).toMatch(/^image\/webp/);
   const script = await page
     .locator('script[type="module"][src]')
     .first()
@@ -206,7 +224,7 @@ test("fixed browser entry, empty state, QR, resume and reset", async ({
   await expect(page.getByText("この月の打刻はありません。")).toBeVisible();
 
   await page.getByRole("button", { name: "社員を切り替える" }).click();
-  await page.getByRole("button", { name: "新入社員として出社を記録" }).click();
+  await page.getByRole("button", { name: "新入社員として打刻を試す" }).click();
   await expect(page.getByText("出社を記録しました")).toBeVisible();
   const firstTime = await page.locator(".today-card time").innerText();
   await page.getByRole("button", { name: "月別履歴", exact: true }).click();
@@ -222,7 +240,7 @@ test("fixed browser entry, empty state, QR, resume and reset", async ({
 
   await resetWorkspace(page);
   await expect(
-    page.getByRole("button", { name: "新入社員として出社を記録" }),
+    page.getByRole("button", { name: "新入社員として打刻を試す" }),
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "前回の続きから試しますか？" }),
@@ -245,7 +263,7 @@ test("unsupported session actor is safely returned to the selector", async ({
   expect(selected.status()).toBe(200);
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "出社ノートを試す" }),
+    page.getByRole("heading", { name: "ほかの機能を試す" }),
   ).toBeVisible();
   await expect(page.getByText(/もう一度選んでください/)).toBeVisible();
   await chooseAccount(page, "社員A");
@@ -287,9 +305,7 @@ for (const scenario of [
         (r) => r.method() === "GET" && r.url().endsWith("/demo/session"),
         { timeout: 13000 },
       );
-      await page
-        .getByRole("button", { name: "体験を終了して初期状態に戻す" })
-        .click();
+      await page.getByRole("button", { name: "デモを初期状態に戻す" }).click();
       const request = await check;
       if (scenario === "reset and lookup lost") {
         const alert = page.getByRole("alert");
@@ -310,7 +326,7 @@ for (const scenario of [
       );
       if (committed) {
         await expect(
-          page.getByRole("heading", { name: "出社ノートを試す" }),
+          page.getByRole("heading", { name: "ほかの機能を試す" }),
         ).toBeVisible();
         await chooseAccount(page, "架空の新入社員");
         await expect(page.getByText("未打刻", { exact: true })).toBeVisible();

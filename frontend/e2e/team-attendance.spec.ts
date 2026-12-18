@@ -44,10 +44,12 @@ test("manager sees parent and descendant members once, and can change the attend
   await page.getByLabel("対象日").fill("2020-01-01");
   await expect(members.getByText("未打刻", { exact: true })).toHaveCount(5);
   await expect(members.locator("time")).toHaveCount(0);
+  await expect(page.getByText("5人中0人が打刻済み")).toBeVisible();
   await page.getByRole("button", { name: "今日", exact: true }).click();
   await expect(members.locator("time[datetime='" + ownTime + "']")).toHaveCount(
     1,
   );
+  await expect(page.getByText(/5人中[1-5]人が打刻済み/)).toBeVisible();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(320);

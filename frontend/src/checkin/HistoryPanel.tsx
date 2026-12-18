@@ -77,7 +77,7 @@ function History({
   return (
     <>
       <p className="history-caption">
-        {resource.value.items.length}日分の打刻 · 日本時間
+        {resource.value.items.length}日分の打刻（日本時間）
       </p>
       <ul className="records" aria-label="月内の打刻">
         {resource.value.items.map((record) => (

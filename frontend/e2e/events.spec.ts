@@ -26,15 +26,15 @@ test("administrator creates a series with its first occurrence and adds another 
     page.getByText("イベントシリーズはまだありません。"),
   ).toBeVisible();
 
-  const create = page.getByRole("form", { name: "シリーズと初回開催回を作成" });
-  await create.getByLabel("シリーズ名（初回開催回と共通）").fill("月例勉強会");
+  const create = page.getByRole("form", { name: "シリーズと第1回を作成" });
+  await create
+    .getByLabel("シリーズ名（第1回の名前にも使います）")
+    .fill("月例勉強会");
   await create.getByLabel("開始日").fill("2099-12-12");
   await create
     .getByRole("button", { name: "シリーズを作成", exact: true })
     .click();
-  await expect(
-    page.getByText("シリーズと初回開催回を作成しました。"),
-  ).toBeVisible();
+  await expect(page.getByText("シリーズと第1回を作成しました。")).toBeVisible();
   await page
     .getByRole("region", { name: "イベントシリーズ" })
     .getByRole("button", { name: "月例勉強会", exact: true })

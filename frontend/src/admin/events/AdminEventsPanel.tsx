@@ -36,9 +36,12 @@ export function AdminEventsPanel(props: Props) {
   return (
     <section className="card admin-events">
       <h1>イベント作成・QR管理</h1>
+      <p className="section-help">
+        「月例勉強会」がシリーズ、「12月の勉強会」が開催回です。開催回ごとに出席用のQRコードを発行します。
+      </p>
       {props.publicDemo && (
         <p className="notice notice-quiet" role="note">
-          公開デモの開催回と監査記録には架空の初期サンプルが含まれます。初期記録はこのブラウザーの利用者が行った操作ではありません。
+          デモには、見本のイベントと操作履歴があらかじめ入っています。
         </p>
       )}
       <nav className="tabs" aria-label="イベントの表示">
@@ -245,7 +248,7 @@ function VisibleEventsPanel({ employee, resetAccount, publicDemo }: Props) {
               setResult(
                 target
                   ? "開催回を追加しました。"
-                  : "シリーズと初回開催回を作成しました。",
+                  : "シリーズと第1回を作成しました。",
               );
               retry();
             }}
@@ -443,7 +446,7 @@ function VisibleEventsPanel({ employee, resetAccount, publicDemo }: Props) {
                     開催日で並べ替え
                   </button>
                   <span id={sortDescription} role="status">
-                    {newestFirst ? "降順（遅い日から）" : "昇順（早い日から）"}
+                    {newestFirst ? "新しい順" : "古い順"}
                   </span>
                 </div>
                 <ul
@@ -626,7 +629,7 @@ function VisibleEventsPanel({ employee, resetAccount, publicDemo }: Props) {
           ) : (
             <>
               <h2>選択した開催回の詳細</h2>
-              <p>開催回一覧から開催回を選択してください。</p>
+              <p>一覧から開催回を選ぶと、日程とQRコードを確認できます。</p>
             </>
           )}
         </section>

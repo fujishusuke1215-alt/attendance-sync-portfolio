@@ -68,10 +68,13 @@ export function AttendanceQrPanel({
   return (
     <section className="card permission-card">
       <h1>出社打刻用QR</h1>
+      <p className="section-help">
+        職場に掲示するQRコードを発行します。社員はスマートフォンで読み取り、本人確認を済ませると出社時刻を記録できます。
+      </p>
       <div className="permission-content attendance-qr-content">
         <p className="notice notice-quiet">
           {publicDemo
-            ? "発行済みQRは同じブラウザーデモ内のボタンで試してください。別端末・別ブラウザーは別のデモ領域になるため、このQRを共有しても打刻できません。スマートフォンではREADMEの固定QRから始めると、その端末専用のQRが用意されます。"
+            ? "デモでは発行後に「新入社員として打刻する」を押してください。データはブラウザーごとに分かれているため、別の端末ではこのQRコードを使えません。"
             : "このPCで新入社員の打刻を試せます。スマートフォンで試す場合は先にPCの接続用QRを読み取り、同じブラウザーで出社打刻用QRを開いてください。"}
         </p>
         {resource.kind === "loading" && (
@@ -105,7 +108,7 @@ export function AttendanceQrPanel({
                   onClick={() => openQrForDemo(current.url, "pending")}
                 >
                   {publicDemo
-                    ? "ブラウザーで架空の新入社員としてQRを開く"
+                    ? "新入社員として打刻する"
                     : "このPCで架空の新入社員としてQRを開く"}
                 </button>
                 <div className="permission-actions">
@@ -132,7 +135,7 @@ export function AttendanceQrPanel({
               </>
             ) : (
               <div>
-                <p>出社打刻用QRは未発行です。</p>
+                <p>出社用のQRコードはまだありません。</p>
                 <button
                   className="button"
                   disabled={busy || error !== undefined}

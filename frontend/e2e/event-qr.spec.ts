@@ -36,8 +36,10 @@ test("an administrator publishes an occurrence QR, and a phone browser records o
   await page
     .getByRole("button", { name: "イベント作成・QR管理", exact: true })
     .click();
-  const create = page.getByRole("form", { name: "シリーズと初回開催回を作成" });
-  await create.getByLabel("シリーズ名（初回開催回と共通）").fill("試作勉強会");
+  const create = page.getByRole("form", { name: "シリーズと第1回を作成" });
+  await create
+    .getByLabel("シリーズ名（第1回の名前にも使います）")
+    .fill("試作勉強会");
   await create
     .getByLabel("開始日")
     .fill(tokyoDate(new Date(Date.now() - 86400000)));
@@ -47,9 +49,7 @@ test("an administrator publishes an occurrence QR, and a phone browser records o
   await create
     .getByRole("button", { name: "シリーズを作成", exact: true })
     .click();
-  await expect(
-    page.getByText("シリーズと初回開催回を作成しました。"),
-  ).toBeVisible();
+  await expect(page.getByText("シリーズと第1回を作成しました。")).toBeVisible();
 
   const events = await page.request.get("/api/v1/admin/events", {
     headers: { "X-Demo-Employee": "admin" },
@@ -66,7 +66,7 @@ test("an administrator publishes an occurrence QR, and a phone browser records o
     .getByRole("button", { name: "試作勉強会", exact: true })
     .click();
   await occurrenceList.getByRole("button", { name: "QRを表示・管理" }).click();
-  const panel = page.getByRole("region", { name: "開催回の掲示用QR" });
+  const panel = page.getByRole("region", { name: "この回の出席用QRコード" });
   await expect(panel).toContainText("この開催回のQRは未発行です。");
   await panel.getByRole("button", { name: "発行状態を確認" }).click();
   await expect(panel).toContainText("この開催回のQRは未発行です。");
@@ -105,7 +105,7 @@ test("an administrator publishes an occurrence QR, and a phone browser records o
     await employee.goto(first.phoneUrl);
     await expect(
       employee.getByText(
-        "社員を選ぶと、疑似ログイン後にイベントの出席を記録します。",
+        "選んだ社員としてログインし、イベントへの出席を自動で記録します。出社の打刻は行いません。",
       ),
     ).toBeVisible();
     await chooseDemoAccount(employee, "社員A");
@@ -119,7 +119,9 @@ test("an administrator publishes an occurrence QR, and a phone browser records o
     await expect(employee.getByText("未打刻", { exact: true })).toBeVisible();
     await expect(receipt).toHaveCount(0);
     await employee.goto(first.phoneUrl);
-    await expect(receipt).toContainText("今日は出席受付済みです");
+    await expect(receipt).toContainText(
+      "このイベントには今日すでに出席しています",
+    );
     await expect(receipt.locator("time")).toHaveAttribute("datetime", time!);
 
     // Change the browser date only. PostgreSQL boundary coverage uses the injected Java clock.
@@ -151,7 +153,9 @@ test("an administrator publishes an occurrence QR, and a phone browser records o
     await expect(receipt.getByRole("alert")).toContainText(
       "日本時間の日付が変わりました",
     );
-    await expect(receipt.getByRole("alert")).toContainText("イベントQR");
+    await expect(receipt.getByRole("alert")).toContainText(
+      "今日の出席にはイベント用QRコードをもう一度開いてください",
+    );
     expect(attempts).toBe(1);
     await panel.getByRole("button", { name: "イベントQRを更新" }).click();
     const confirmation = panel.getByRole("group", {
@@ -172,7 +176,9 @@ test("an administrator publishes an occurrence QR, and a phone browser records o
       "新しい掲示QRを読み取り直してください。",
     );
     await employee.goto(replacement.phoneUrl);
-    await expect(receipt).toContainText("今日は出席受付済みです");
+    await expect(receipt).toContainText(
+      "このイベントには今日すでに出席しています",
+    );
     await expect(receipt.locator("time")).toHaveAttribute("datetime", time!);
     await expect(employee.getByText("未打刻", { exact: true })).toBeVisible();
 

@@ -33,7 +33,9 @@ test("administrator issues and replaces the posted QR; the old scan is rejected 
   await page.goto(normalLink);
   await page.getByRole("button", { name: "管理者", exact: true }).click();
   await page.getByRole("button", { name: "出社打刻用QR", exact: true }).click();
-  await expect(page.getByText("出社打刻用QRは未発行です。")).toBeVisible();
+  await expect(
+    page.getByText("出社用のQRコードはまだありません。"),
+  ).toBeVisible();
   await page.getByRole("button", { name: "発行状態を確認" }).click();
   await expect(page.getByText("発行・更新記録はありません。")).toBeVisible();
 

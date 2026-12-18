@@ -28,7 +28,10 @@ export function TeamAttendancePanel({
 
   return (
     <section className="card team-card">
-      <h1>担当の出勤状況</h1>
+      <h1>担当部署の出勤状況</h1>
+      <p className="section-help">
+        担当部署とその配下の社員を表示しています。日付を選ぶと、その日の出社時刻とイベントへの出席を確認できます。
+      </p>
       <div className="team-date-controls">
         <label htmlFor="team-date">対象日</label>
         <input
@@ -84,12 +87,14 @@ function TeamResults({
   return (
     <>
       {members.length === 0 ? (
-        <p className="empty-history">担当範囲に表示できる社員がいません。</p>
+        <p className="empty-history">担当部署に表示できる社員がいません。</p>
       ) : (
         <>
           <p className="team-summary" aria-live="polite">
-            {dateLabel(resource.value.date)} · 日本時間 · 打刻済み {checkedIn} /{" "}
-            {members.length}人
+            <span>{dateLabel(resource.value.date)} · 日本時間</span>
+            <strong>
+              {members.length}人中{checkedIn}人が打刻済み
+            </strong>
           </p>
           <ul className="team-members" aria-label="担当メンバーの出勤状況">
             {members.map((member) => (
@@ -131,7 +136,7 @@ function TeamResults({
               <p>{event.seriesName}</p>
               <EventAttendees
                 event={event}
-                emptyMessage="この日の担当範囲内に出席者はいません。"
+                emptyMessage="この日は担当部署からの出席者はいません。"
               />
             </section>
           ))}

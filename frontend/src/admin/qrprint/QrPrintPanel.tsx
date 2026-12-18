@@ -219,7 +219,10 @@ function PrintEditor({
     <section className="qr-print-editor" aria-labelledby={title}>
       <h3 id={title}>印刷デザイン</h3>
       <p>
-        対象　<strong>{label}</strong>
+        印刷するQRコード　<strong>{label}</strong>
+      </p>
+      <p className="field-help">
+        用紙と背景を選び、見出しや案内文を添えられます。設定を保存してもQRコードは変わりません。
       </p>
       <div className="qr-print-columns">
         <form className="event-form" onSubmit={save}>
@@ -393,7 +396,7 @@ function PrintEditor({
             {locked
               ? "現在、印刷設定の変更と印刷用PNGの保存はできません。"
               : qr
-                ? "プレビューのQR 発行番号 " + qr.revision
+                ? "プレビュー中のQRコード　発行番号 " + qr.revision
                 : "発行後に印刷用PNGを保存できます。"}
           </p>
           {background.error && (

@@ -40,7 +40,10 @@ export function EventAttendancePanel({
       className="card team-card"
       aria-labelledby="event-attendance-title"
     >
-      <h1 id="event-attendance-title">イベント出席</h1>
+      <h1 id="event-attendance-title">社内イベントの出席者</h1>
+      <p className="section-help">
+        部署を問わず、選んだ日の出席者を表示します。CSVには、出力時点で有効な社員全員の出欠が含まれます。
+      </p>
       {resource.kind === "loading" && (
         <p role="status">開催回を確認しています。</p>
       )}
@@ -147,14 +150,14 @@ function EventSelection({
       <EventCsvDownload
         key={"export-" + selected.id}
         path={eventAttendanceViewPath + "/series/" + selected.id + "/export"}
-        label="全日程のCSVダウンロード"
+        label="シリーズ全日程の出欠をCSVで保存"
         employee={employee}
         resetAccount={resetAccount}
         onAccessDenied={onAccessDenied}
       />
       {!series ? (
         <p className="empty-history">
-          非表示のシリーズです。全日程のCSVをダウンロードできます。
+          このシリーズは非表示です。全日程の出欠をCSVで保存できます。
         </p>
       ) : series.occurrences.length > 0 ? (
         <OccurrenceSelection
@@ -352,7 +355,7 @@ function EventDayResult({
           "/export?" +
           new URLSearchParams({ date: shown })
         }
-        label="CSVダウンロード"
+        label="この日の出欠をCSVで保存"
         employee={employee}
         resetAccount={resetAccount}
         onAccessDenied={onAccessDenied}

@@ -159,6 +159,7 @@ async function assetsForBuild() {
     ".css": "text/css; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
     ".svg": "image/svg+xml",
+    ".webp": "image/webp",
   };
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const mime = mimeTypes[extname(entry.name)];

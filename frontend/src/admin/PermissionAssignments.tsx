@@ -176,7 +176,9 @@ export function PermissionAssignments({
             <div>
               <h2>イベント担当者権限</h2>
               <p>{target.eventOrganizer ? "付与済み" : "未付与"}</p>
-              <p>出欠管理で全社のイベント出席を閲覧し、CSVを取得できます。</p>
+              <p>
+                「出欠管理」で全社のイベント出席を確認し、出欠をCSVで保存できます。
+              </p>
             </div>
             <button
               className="button button-secondary"
@@ -191,7 +193,9 @@ export function PermissionAssignments({
           <div className="permission-setting">
             <div>
               <h2>部署の閲覧範囲</h2>
-              <p>直接付与した部署とその配下を閲覧できます。</p>
+              <p>
+                選んだ部署とその下の組織に所属する社員の出勤状況と入館照合の結果を確認できます。
+              </p>
               {target.departmentGrants.length > 0 ? (
                 <ul>
                   {target.departmentGrants.map((id) => (
@@ -199,18 +203,20 @@ export function PermissionAssignments({
                   ))}
                 </ul>
               ) : (
-                <p>直接付与された部署はありません。</p>
+                <p>手動で追加した部署はありません。</p>
               )}
-              <h3>組織同期による閲覧範囲</h3>
-              <p>元データの役職と現在の所属から自動で付与されます。</p>
+              <h3>役職に応じて閲覧できる部署</h3>
+              <p>
+                社員名簿を取り込むと、役職と所属に合わせて自動で更新されます。
+              </p>
               {target.organizationDepartmentGrants.length > 0 ? (
                 <ul>
                   {target.organizationDepartmentGrants.map((id) => (
-                    <li key={id}>{labels.get(id) ?? id}（同期管理）</li>
+                    <li key={id}>{labels.get(id) ?? id}（自動）</li>
                   ))}
                 </ul>
               ) : (
-                <p>同期による直接の割当はありません。</p>
+                <p>役職によって閲覧できる部署はありません。</p>
               )}
               <label>
                 対象の部署
@@ -247,7 +253,7 @@ export function PermissionAssignments({
         <div className="notice" role="group" aria-label="変更内容の確認">
           <strong>{pending.description}しますか？</strong>
           {!pending.grant && pending.permission.kind === "view-grants" && (
-            <p>別の部署から継承する閲覧範囲は引き続き有効です。</p>
+            <p>ほかの部署や役職に基づく閲覧権限は変わりません。</p>
           )}
           <div className="permission-actions">
             <button

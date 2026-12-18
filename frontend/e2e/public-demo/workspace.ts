@@ -83,9 +83,7 @@ export async function resetWorkspace(page: Page) {
       new URL(response.url()).pathname === "/demo/reset" &&
       response.request().method() === "POST",
   );
-  await page
-    .getByRole("button", { name: "体験を終了して初期状態に戻す" })
-    .click();
+  await page.getByRole("button", { name: "デモを初期状態に戻す" }).click();
   expect((await reset).ok()).toBeTruthy();
   await fresh;
   await expect(page.locator(".demo-session-actions")).not.toHaveAttribute(
@@ -93,7 +91,7 @@ export async function resetWorkspace(page: Page) {
     "",
   );
   await expect(
-    page.getByRole("heading", { name: "出社ノートを試す" }),
+    page.getByRole("heading", { name: "ほかの機能を試す" }),
   ).toBeVisible();
 }
 
@@ -101,7 +99,7 @@ export async function beginFreshWorkspace(page: Page) {
   await Promise.all([freshSession(page), page.goto("/demo/start")]);
   // Playwright supplies a new context. A resume prompt here would indicate a leaked workspace.
   await expect(
-    page.getByRole("heading", { name: "出社ノートを試す" }),
+    page.getByRole("heading", { name: "ほかの機能を試す" }),
   ).toBeVisible();
 }
 

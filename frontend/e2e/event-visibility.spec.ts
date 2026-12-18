@@ -78,7 +78,7 @@ test("an administrator hides and restores the second occurrence and issues a rep
     .filter({ has: page.getByText("発表会", { exact: true }) });
   await expect(second).toContainText("第2回");
   await second.getByRole("button", { name: "QRを表示・管理" }).click();
-  const qrPanel = page.getByRole("region", { name: "開催回の掲示用QR" });
+  const qrPanel = page.getByRole("region", { name: "この回の出席用QRコード" });
   await qrPanel.getByRole("button", { name: "イベントQRを初回発行" }).click();
   await expect(qrPanel.getByText("発行番号 1", { exact: false })).toBeVisible();
   const firstQr = await poster(page, id);
@@ -156,7 +156,7 @@ test("an administrator hides and restores the second occurrence and issues a rep
 
     await second.getByRole("button", { name: "QRを表示・管理" }).click();
     const replacementPanel = page.getByRole("region", {
-      name: "開催回の掲示用QR",
+      name: "この回の出席用QRコード",
     });
     await replacementPanel
       .getByRole("button", { name: "イベントQRを初回発行" })
@@ -167,7 +167,9 @@ test("an administrator hides and restores the second occurrence and issues a rep
     const replacement = await poster(page, id);
     expect(replacement.url).not.toBe(firstQr.url);
     await employee.goto(replacement.phoneUrl);
-    await expect(receipt).toContainText("今日は出席受付済みです");
+    await expect(receipt).toContainText(
+      "このイベントには今日すでに出席しています",
+    );
     await expect(receipt.locator("time")).toHaveAttribute("datetime", time);
   } finally {
     await organizer.close();

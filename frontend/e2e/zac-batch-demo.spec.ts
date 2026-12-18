@@ -63,7 +63,9 @@ test("PC-only demo keeps a pending punch, syncs it, sends once, and does not res
     await expect(employee.locator(".notice-success")).toContainText(
       "出社を記録しました",
     );
-    await expect(employee.getByText(/ZAC連携待ちです/)).toBeVisible();
+    await expect(
+      employee.getByText(/社員名簿との照合が済むまでは/),
+    ).toBeVisible();
     const todayPunch = await employee
       .locator(".notice-success time")
       .getAttribute("datetime");
@@ -107,16 +109,20 @@ test("PC-only demo keeps a pending punch, syncs it, sends once, and does not res
     );
 
     await page.getByRole("button", { name: "権限管理", exact: true }).click();
-    await page.getByRole("button", { name: "組織同期", exact: true }).click();
     await page
-      .getByRole("button", { name: "架空データを同期", exact: true })
+      .getByRole("button", { name: "社員名簿の取り込み", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "社員名簿を取り込む", exact: true })
       .click();
     await expect(
-      page.getByRole("status", { name: "組織同期の結果" }),
-    ).toContainText("連携待ちIDの紐付け: 1件");
+      page.getByRole("status", { name: "社員名簿の取り込み結果" }),
+    ).toContainText("社員番号と結び付けたアカウント: 1件");
 
     await employee.reload();
-    await expect(employee.getByText(/ZAC連携待ちです/)).toHaveCount(0);
+    await expect(
+      employee.getByText(/社員名簿との照合が済むまでは/),
+    ).toHaveCount(0);
     await employee
       .getByRole("button", { name: "月別履歴", exact: true })
       .click();

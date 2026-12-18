@@ -43,7 +43,7 @@ test("seeded accounts have their own current and previous month histories after 
     if (round === 0) {
       await resetWorkspace(page);
       await expect(
-        page.getByRole("heading", { name: "出社ノートを試す" }),
+        page.getByRole("heading", { name: "ほかの機能を試す" }),
       ).toBeVisible();
       await page.screenshot({
         path: testInfo.outputPath("review-after-reset.png"),
@@ -112,9 +112,7 @@ test("event QR, attendance CSV and isolated browser workspace", async ({
   await page.getByRole("button", { name: "イベントQRを初回発行" }).click();
 
   const eventPopupPromise = page.context().waitForEvent("page");
-  await page
-    .getByRole("button", { name: "ブラウザーで社員Aとして受付する" })
-    .click();
+  await page.getByRole("button", { name: "社員Aとして出席する" }).click();
   const eventPopup = await eventPopupPromise;
   await expect(
     eventPopup.getByText("イベントの出席を記録しました"),
@@ -138,7 +136,9 @@ test("event QR, attendance CSV and isolated browser workspace", async ({
     eventAttendees.getByText("社員A", { exact: true }),
   ).toBeVisible();
   const seriesCsvPromise = page.waitForEvent("download");
-  await page.getByRole("button", { name: "全日程のCSVダウンロード" }).click();
+  await page
+    .getByRole("button", { name: "シリーズ全日程の出欠をCSVで保存" })
+    .click();
   const seriesCsv = await seriesCsvPromise;
   expect(seriesCsv.suggestedFilename()).toMatch(/\.csv$/i);
 

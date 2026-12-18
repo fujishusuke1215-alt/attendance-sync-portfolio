@@ -1,6 +1,8 @@
 # API・認可
 
-以下は Spring Boot のコントローラーと統合テストに基づく主要APIの一覧です。エラー時は JSON Problem Details の `code` で画面に表示する内容を決めます。
+ここでは、出社用のQRコードで打刻する社員、イベントの出欠を確認する担当者、名簿や権限を管理する人が、それぞれどのAPIを使えるかを説明します。画面上の操作から探す場合は[出社ノートの使い方](screens-and-flows.md)を参照してください。
+
+API一覧は Spring Boot のコントローラーと統合テストに基づきます。エラー時は JSON Problem Details の `code` で画面に表示する内容を決めます。
 
 ## 共通認証と権限
 
@@ -62,13 +64,13 @@ PC開発プレビューでは Node.js が選択中の架空社員の認証情報
 | 公開デモ領域を初期化 | POST | /demo/reset | 同一Originの要求のみ。該当Cookieのschemaを削除してCookieを失効 |
 | 前日分の打刻を追加 | POST | /api/v1/admin/demo/past-check-in | 管理者。当日打刻済みかつ連携待ちの架空の新入社員が対象 |
 | 架空の入館CSVを取得 | GET | /api/v1/admin/demo/access-log-csv | 管理者。比較データのない旧領域は404 |
-| 直近の送信結果を取得・模擬送信を実行 | GET / POST | /api/v1/admin/demo/attendance-batch | 管理者。操作中のデモ領域のみ |
+| 直近の送信結果を取得・デモ用の送信先に打刻を送る | GET / POST | /api/v1/admin/demo/attendance-batch | 管理者。操作中のデモ領域のみ |
 
-上表の経路は Spring Boot の `public-demo` プロファイルが提供します。PC開発プレビューの `/demo/session` は Node.js が処理し、模擬送信にはコマンドを使います。どちらの送信経路も [同じバッチ処理](../backend/src/main/java/jp/example/attendance/zacbatch/ZacAttendanceBatchService.java) を呼び出します。
+上表の経路は Spring Boot の `public-demo` プロファイルが提供します。PC開発プレビューの `/demo/session` は Node.js が処理し、打刻の送信にはコマンドを使います。どちらも[同じ送信処理](../backend/src/main/java/jp/example/attendance/zacbatch/ZacAttendanceBatchService.java)を使い、ZACの代わりにテスト用のプログラムが打刻を受け取ります。
 
 ブラウザー版では書き込みのOriginを同一オリジンに限ります。業務APIでは `X-Demo-Employee` がCookieの領域で選択中の架空社員と一致することを確認し、サーバー内部で認証します。値を送るだけで社員や領域を指定することはできません。API本体の例はローカルPC中継からJavaへ渡す形式です。
 
-模擬送信のPOSTは管理者が開始した1回の結果を返します。GETは直近の結果を `latest` に入れて返し、実行前は `null` です。実行中の別要求は `already_running` となり、新しい送信を開始しません。送信開始後の権限解除で処理中の要求を取り消す仕様はありません。次の要求から権限を再確認します。[バッチ受付](../backend/src/main/java/jp/example/attendance/zacbatch/PublicDemoBatchController.java) · [入館CSV](../backend/src/main/java/jp/example/attendance/accesslog/PublicDemoAccessCsvController.java) · [認可の統合テスト](../backend/src/test/java/jp/example/attendance/AccessLogApiIT.java)
+「打刻を送る」を押すと、`POST` がその回の送信結果を返します。`GET` は直近の結果を `latest` に入れて返し、初回の送信前は `null` です。実行中にもう一度送信を要求すると `already_running` が返り、新しい送信は始まりません。処理の途中で管理者権限が解除された場合、すでに開始した送信は続き、次の要求で再び権限を確認します。[打刻送信の受付](../backend/src/main/java/jp/example/attendance/zacbatch/PublicDemoBatchController.java) · [入館CSV](../backend/src/main/java/jp/example/attendance/accesslog/PublicDemoAccessCsvController.java) · [認可の統合テスト](../backend/src/test/java/jp/example/attendance/AccessLogApiIT.java)
 
 ## 代表例
 

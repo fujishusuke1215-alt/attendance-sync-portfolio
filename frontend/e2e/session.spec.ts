@@ -76,9 +76,9 @@ test("PC and personal preview omit public-only actions", async ({ page }) => {
   await page.goto(normalLink);
   await expect(select(page, "A")).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "新入社員として出社を記録" }),
+    page.getByRole("button", { name: "新入社員として打刻を試す" }),
   ).toHaveCount(0);
-  await expect(page.getByText("デモ領域について")).toHaveCount(0);
+  await expect(page.getByText("デモの保存期間とリセット")).toHaveCount(0);
   await page.goto(
     limitedOrigin + "/#" + new URLSearchParams({ access: limitedAccess }),
   );
@@ -89,9 +89,9 @@ test("PC and personal preview omit public-only actions", async ({ page }) => {
     page.getByRole("button", { name: "管理者", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "新入社員として出社を記録" }),
+    page.getByRole("button", { name: "新入社員として打刻を試す" }),
   ).toHaveCount(0);
-  await expect(page.getByText("デモ領域について")).toHaveCount(0);
+  await expect(page.getByText("デモの保存期間とリセット")).toHaveCount(0);
   await page.getByRole("button", { name: "社員A", exact: true }).click();
   await expect(page.locator(".identity strong")).toHaveText("社員A");
   await expect(page.getByRole("button", { name: "権限管理" })).toHaveCount(0);

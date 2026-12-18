@@ -24,7 +24,7 @@ test("concurrent new hire profile and history reads stay in their browser worksp
           r.request().method() === "POST" &&
           new URL(r.url()).pathname === "/api/v1/me/check-ins",
       ),
-      page.getByRole("button", { name: "新入社員として出社を記録" }).click(),
+      page.getByRole("button", { name: "新入社員として打刻を試す" }).click(),
       chooseAccount(other, "架空の新入社員"),
     ]);
     expect(receipt.status()).toBe(201);
@@ -72,9 +72,7 @@ test("office QR in another tab clears the old administrator view", async ({
     await route.continue();
   });
   const popupPromise = page.context().waitForEvent("page");
-  await page
-    .getByRole("button", { name: "ブラウザーで架空の新入社員としてQRを開く" })
-    .click();
+  await page.getByRole("button", { name: "新入社員として打刻する" }).click();
   const popup = await popupPromise;
   try {
     await expect(page.locator(".identity strong")).toHaveText("架空の新入社員");
@@ -128,12 +126,12 @@ test("event QR and reset in another tab discard the previous identity", async ({
     })
     .click();
   const popupPromise = page.context().waitForEvent("page");
-  await page
-    .getByRole("button", { name: "ブラウザーで社員Aとして受付する" })
-    .click();
+  await page.getByRole("button", { name: "社員Aとして出席する" }).click();
   const popup = await popupPromise;
   await expect(
-    popup.getByText(/出席を記録しました|今日は出席受付済みです/),
+    popup.getByText(
+      /出席を記録しました|このイベントには今日すでに出席しています/,
+    ),
   ).toBeVisible();
   await popup.close();
   await expect(page.locator(".identity strong")).toHaveText("社員A");
@@ -149,7 +147,7 @@ test("event QR and reset in another tab discard the previous identity", async ({
     await other.getByRole("button", { name: "前回の続きから開く" }).click();
     await resetWorkspace(other);
     await expect(
-      page.getByRole("heading", { name: "出社ノートを試す" }),
+      page.getByRole("heading", { name: "ほかの機能を試す" }),
     ).toBeVisible();
     await expect(page.locator(".identity strong")).toHaveCount(0);
     await chooseAccount(page, "架空の新入社員");
@@ -198,7 +196,7 @@ test("seeded event QR is unique per workspace and rejects an old workspace token
     const second = await isolated.newPage();
     await second.goto("/demo/start");
     await expect(
-      second.getByRole("heading", { name: "出社ノートを試す" }),
+      second.getByRole("heading", { name: "ほかの機能を試す" }),
     ).toBeVisible();
     await select(second, "admin");
     const secondToken = await token(second);
@@ -214,7 +212,7 @@ test("seeded event QR is unique per workspace and rejects an old workspace token
     await select(page, "admin");
     await resetWorkspace(page);
     await expect(
-      page.getByRole("heading", { name: "出社ノートを試す" }),
+      page.getByRole("heading", { name: "ほかの機能を試す" }),
     ).toBeVisible();
     await select(page, "admin");
     expect(first !== (await token(page))).toBeTruthy();
@@ -260,9 +258,11 @@ test("QR login keeps the requested employee across the selection and session req
     }
     await route.fulfill({ response });
   });
-  await page.getByRole("button", { name: "新入社員として出社を記録" }).click();
+  await page.getByRole("button", { name: "新入社員として打刻を試す" }).click();
   await expect(page.locator(".identity strong")).toHaveText("社員B");
-  await expect(page.getByText("疑似ログインを確認できません")).toBeVisible();
+  await expect(
+    page.getByText("選んだ社員でログインできませんでした"),
+  ).toBeVisible();
   await expect(page.getByText("未打刻", { exact: true })).toBeVisible();
   expect(posts).toBe(0);
   await page.reload();
@@ -296,12 +296,12 @@ test("a delayed quick start cannot navigate over another tab's account selection
     await other.goto("/demo/start");
     await other.getByRole("button", { name: "前回の続きから開く" }).click();
     await page
-      .getByRole("button", { name: "新入社員として出社を記録" })
+      .getByRole("button", { name: "新入社員として打刻を試す" })
       .click();
     await prepared.wait;
     await page.locator(".demo-session-actions summary").click();
     await expect(
-      page.getByRole("button", { name: "体験を終了して初期状態に戻す" }),
+      page.getByRole("button", { name: "デモを初期状態に戻す" }),
     ).toBeDisabled();
     await chooseAccount(other, "社員B");
     await expect(page.locator(".identity strong")).toHaveText("社員B");
@@ -333,7 +333,7 @@ test("the shortcut waits for granted access and does not request admin data afte
     page.getByText("自分の管理者権限を解除しました。"),
   ).toBeVisible();
   await button("社員を切り替える").click();
-  await button("新入社員として出社を記録").click();
+  await button("新入社員として打刻を試す").click();
   await button("月別履歴を見る").click();
   const profile = gate();
   let adminReads = 0;
@@ -345,11 +345,11 @@ test("the shortcut waits for granted access and does not request admin data afte
     await route.continue();
   });
   try {
-    await button("管理者に切り替えて同期へ").click();
+    await button("管理者に切り替える").click();
     await expect(
       page.getByText("利用できる機能を確認しています。"),
     ).toBeVisible();
-    await expect(button("模擬送信を1回実行")).toHaveCount(0);
+    await expect(button("打刻を送る")).toHaveCount(0);
   } finally {
     profile.release();
   }
@@ -372,7 +372,7 @@ test("a lost direct account selection reply rechecks the session without replayi
     )
       writes++;
   });
-  await button("新入社員として出社を記録").click();
+  await button("新入社員として打刻を試す").click();
   await button("月別履歴を見る").click();
   await expect(page.getByRole("list", { name: "月内の打刻" })).toBeVisible();
   let selections = 0;
@@ -384,10 +384,10 @@ test("a lost direct account selection reply rechecks the session without replayi
     expect((await result.json()).employee).toBe("admin");
     await route.abort("failed");
   });
-  await button("管理者に切り替えて同期へ").click();
+  await button("管理者に切り替える").click();
   await expect(page.locator(".identity strong")).toHaveText("管理者");
   await expect(page.getByRole("heading", { name: "今日の出社" })).toBeVisible();
-  await expect(button("組織同期・模擬送信")).toBeVisible();
+  await expect(button("ZAC連携")).toBeVisible();
   await expect(page.getByText("出社を記録しました")).toHaveCount(0);
   await expect(page.getByRole("list", { name: "月内の打刻" })).toHaveCount(0);
   expect([selections, writes]).toEqual([1, 1]);

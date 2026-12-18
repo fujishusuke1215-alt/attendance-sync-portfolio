@@ -7,20 +7,26 @@ test("administrator can run the fictional organization snapshot from permission 
   await page.goto(normalLink);
   await page.getByRole("button", { name: "管理者", exact: true }).click();
   await page.getByRole("button", { name: "権限管理", exact: true }).click();
-  await page.getByRole("button", { name: "組織同期", exact: true }).click();
-
-  await expect(page.getByText(/ZAC・Entra IDには接続せず/)).toBeVisible();
   await page
-    .getByRole("button", { name: "架空データを同期", exact: true })
+    .getByRole("button", { name: "社員名簿の取り込み", exact: true })
     .click();
-  const result = page.getByRole("status", { name: "組織同期の結果" });
-  await expect(result).toContainText("組織同期が完了しました。");
+
+  await expect(
+    page.getByText(
+      /架空の社員と部署の名簿を取り込みます。実際のZACには接続しません/,
+    ),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "社員名簿を取り込む", exact: true })
+    .click();
+  const result = page.getByRole("status", { name: "社員名簿の取り込み結果" });
+  await expect(result).toContainText("社員名簿を取り込みました。");
   await expect(result).toContainText("社員: 14人を処理");
   await expect(result).toContainText("部署: 12件を処理");
   await expect(result).toContainText("自動閲覧範囲の追加: 0件");
 
   await page
-    .getByRole("button", { name: "架空データを同期", exact: true })
+    .getByRole("button", { name: "社員名簿を取り込む", exact: true })
     .click();
   await expect(result).toContainText("自動閲覧範囲の追加: 0件");
   const directoryResponse = await page.request.get(

@@ -136,13 +136,13 @@ test("event QR grid sorts and searches by occurrence while keeping the selected 
   });
   await expect(occurrenceList.getByRole("listitem")).toHaveCount(3);
   await expect(
-    page.getByText("開催回一覧から開催回を選択してください。"),
+    page.getByText("一覧から開催回を選ぶと、日程とQRコードを確認できます。"),
   ).toBeVisible();
   expect(qrGets).toEqual([]);
   expect(qrPosts).toEqual([]);
 
   const dateSort = page.getByRole("button", { name: "開催日で並べ替え" });
-  await expect(dateSort).toHaveAccessibleDescription("昇順（早い日から）");
+  await expect(dateSort).toHaveAccessibleDescription("古い順");
   const names = occurrenceList.locator(".event-qr-occurrence-select strong");
   await expect(names).toHaveText(["終了回", "中間の回", "未来の回"]);
   await expect(
@@ -155,11 +155,11 @@ test("event QR grid sorts and searches by occurrence while keeping the selected 
     .click();
   await expect(page.getByText("第1回 · 未来の回")).toBeVisible();
   await expect(
-    page.getByRole("region", { name: "開催回の掲示用QR" }),
+    page.getByRole("region", { name: "この回の出席用QRコード" }),
   ).toContainText("この開催回のQRは未発行です。");
   expect(qrGets).toEqual([futureId]);
   await dateSort.click();
-  await expect(dateSort).toHaveAccessibleDescription("降順（遅い日から）");
+  await expect(dateSort).toHaveAccessibleDescription("新しい順");
   await expect(names).toHaveText(["未来の回", "中間の回", "終了回"]);
   await expect(page.getByText("第1回 · 未来の回")).toBeVisible();
   await expect(
@@ -185,7 +185,9 @@ test("event QR grid sorts and searches by occurrence while keeping the selected 
     .getByRole("listitem")
     .filter({ hasText: "終了回" });
   await endedRow.getByRole("button", { name: "QRを表示・管理" }).click();
-  const endedPanel = page.getByRole("region", { name: "開催回の掲示用QR" });
+  const endedPanel = page.getByRole("region", {
+    name: "この回の出席用QRコード",
+  });
   await expect(endedPanel).toContainText(
     "開催期間が終了しました。印刷設定は変更できません。",
   );
@@ -221,7 +223,7 @@ test("event QR grid sorts and searches by occurrence while keeping the selected 
     .click();
   await expect(page.getByText("別シリーズの回", { exact: true })).toBeVisible();
   await expect(
-    page.getByRole("region", { name: "開催回の掲示用QR" }),
+    page.getByRole("region", { name: "この回の出席用QRコード" }),
   ).toHaveCount(0);
   expect(qrGets).toEqual([futureId, ended.id, ended.id]);
 
@@ -229,7 +231,9 @@ test("event QR grid sorts and searches by occurrence while keeping the selected 
     .getByRole("list", { name: "あさの勉強会の開催回" })
     .getByRole("button", { name: "開催回の詳細を表示 第1回 別シリーズの回" })
     .click();
-  const otherPanel = page.getByRole("region", { name: "開催回の掲示用QR" });
+  const otherPanel = page.getByRole("region", {
+    name: "この回の出席用QRコード",
+  });
   await expect(otherPanel).toContainText("この開催回のQRは未発行です。");
   await expect(
     otherPanel.getByRole("button", { name: "イベントQRを初回発行" }),
@@ -243,7 +247,9 @@ test("event QR grid sorts and searches by occurrence while keeping the selected 
   await occurrenceList
     .getByRole("button", { name: "開催回の詳細を表示 第1回 未来の回" })
     .click();
-  const futurePanel = page.getByRole("region", { name: "開催回の掲示用QR" });
+  const futurePanel = page.getByRole("region", {
+    name: "この回の出席用QRコード",
+  });
   await futurePanel
     .getByRole("button", { name: "イベントQRを初回発行" })
     .click();
@@ -324,7 +330,7 @@ test("narrow event QR grid opens series, occurrence, and detail in order with ba
     detailPanel.getByRole("heading", { name: "選択した開催回の詳細" }),
   ).toBeFocused();
   await expect(
-    detailPanel.getByRole("region", { name: "開催回の掲示用QR" }),
+    detailPanel.getByRole("region", { name: "この回の出席用QRコード" }),
   ).toContainText("この開催回のQRは未発行です。");
   expect(qrGets).toEqual([occurrenceId]);
   expect(
@@ -350,7 +356,9 @@ test("narrow event QR grid opens series, occurrence, and detail in order with ba
   });
   await manage.click();
   const back = detailPanel.getByRole("button", { name: "開催回一覧へ戻る" });
-  const qr = detailPanel.getByRole("region", { name: "開催回の掲示用QR" });
+  const qr = detailPanel.getByRole("region", {
+    name: "この回の出席用QRコード",
+  });
   await expect(qr).toContainText("この開催回のQRは未発行です。");
   await back.click();
   await expect(manage).toBeVisible();
@@ -397,9 +405,9 @@ test("event dates can be sorted without clipping the list or its actions at inte
   const sort = panel.getByRole("button", { name: "開催日で並べ替え" });
   await expect(sort).toBeVisible();
   await sort.press("Enter");
-  await expect(sort).toHaveAccessibleDescription("降順（遅い日から）");
+  await expect(sort).toHaveAccessibleDescription("新しい順");
   await expect(names).toHaveText(["後の開催回", "先の開催回"]);
   await sort.press("Enter");
-  await expect(sort).toHaveAccessibleDescription("昇順（早い日から）");
+  await expect(sort).toHaveAccessibleDescription("古い順");
   await expect(names).toHaveText(["先の開催回", "後の開催回"]);
 });

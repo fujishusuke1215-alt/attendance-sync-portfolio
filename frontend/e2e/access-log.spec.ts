@@ -137,7 +137,7 @@ test("administrator imports fictional CSV while reconciliation stays inside the 
   await expect(results).not.toContainText("UNKNOWN-DEMO-CARD");
   await expect(results).not.toContainText("未解決カード");
   const all = page.getByRole("button", { name: /すべて（/ });
-  const mismatches = page.getByRole("button", { name: /ズレのみ（/ });
+  const mismatches = page.getByRole("button", { name: /違いがあるもの（/ });
   await page.setViewportSize({ width: 1440, height: 1000 });
   for (const filter of [all, mismatches]) {
     if (filter === mismatches)
@@ -267,7 +267,9 @@ test("a late import history cannot replace a manual range and revoked access cle
     { times: 1 },
   );
   await page.getByRole("button", { name: "照合する" }).click();
-  await expect(page.getByRole("alert")).toContainText("閲覧範囲がありません");
+  await expect(page.getByRole("alert")).toContainText(
+    "照合結果の閲覧範囲が変わりました",
+  );
   await expect(results).toHaveCount(0);
   await expect(page.getByText("社員D", { exact: true })).toHaveCount(0);
 });

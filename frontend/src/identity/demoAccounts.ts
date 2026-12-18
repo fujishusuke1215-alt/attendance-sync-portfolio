@@ -6,31 +6,35 @@ export const employees = {
     initials: "M",
     description: "法人営業部と配下の営業課",
   },
-  admin: { name: "管理者", initials: "管", description: "操作権限のみ" },
+  admin: {
+    name: "管理者",
+    initials: "管",
+    description: "QR発行・権限設定・社員名簿の取り込み",
+  },
   "scoped-admin": {
     name: "閲覧範囲付き管理者",
     initials: "閲",
-    description: "品質保証部を手動で閲覧",
+    description: "品質保証部の出勤確認と管理者の操作",
   },
   unassigned: {
     name: "部署未割当社員",
     initials: "未",
-    description: "部署・閲覧割当なし",
+    description: "所属部署なし・本人の記録のみ",
   },
   "section-manager": {
     name: "東日本営業課長",
     initials: "課",
-    description: "東日本営業課と配下のみ閲覧",
+    description: "東日本営業課の出勤状況",
   },
   "division-head": {
     name: "技術本部長",
     initials: "本",
-    description: "技術本部と配下のみ閲覧",
+    description: "技術本部の各部・各課の出勤状況",
   },
   "team-lead": {
     name: "主任",
     initials: "主",
-    description: "役職による閲覧範囲なし",
+    description: "ほかの社員の出勤は閲覧不可",
   },
   organizer: {
     name: "イベント担当者",
@@ -45,7 +49,7 @@ export const employees = {
   pending: {
     name: "架空の新入社員",
     initials: "新",
-    description: "初回打刻と名簿同期を体験",
+    description: "社員名簿に載る前の打刻と履歴の確認",
   },
 };
 

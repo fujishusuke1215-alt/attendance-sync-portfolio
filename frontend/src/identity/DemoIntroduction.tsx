@@ -1,38 +1,51 @@
 import type { ReactNode } from "react";
-import { AttendanceIllustration } from "./AttendanceIllustration";
+import { Icon } from "../Icon";
+import arrival from "./arrival.webp";
 
 export function DemoIntroduction({ children }: { children: ReactNode }) {
   return (
-    <article className="demo-hero">
-      <div>
-        <span className="demo-duration">おすすめの体験 · 約2分</span>
-        <h2>
-          名簿に載る前に、
-          <wbr />
-          初日の出社を記録
-        </h2>
-        <p>
-          新入社員として打刻し、管理者に切り替えて名簿を同期します。打刻時刻が引き継がれ、一度だけ送信されるまでを確認できます。
+    <div className="demo-hero">
+      <img
+        className="arrival-art"
+        alt=""
+        src={arrival}
+        width="1536"
+        height="1024"
+        fetchPriority="high"
+      />
+      <div className="hero-copy">
+        <p className="eyebrow">
+          <Icon name="scan" /> QRコードで出社を記録
+        </p>
+        <h1 id="demo-entry-title">
+          ZACを開かず、
+          <br />
+          <span>スマホで出社打刻。</span>
+        </h1>
+        <p className="hero-lead">
+          職場のQRコードを読み取ると、出社時刻を記録します。
+          <br />
+          打刻は勤怠管理システム「ZAC」にまとめて送れます。
+          <br />
+          社内イベントの出席も、専用のQRコードで記録できます。
         </p>
         {children}
       </div>
-      <AttendanceIllustration />
-    </article>
+    </div>
   );
 }
 
 export function PreparingDemo() {
   return (
-    <section className="demo-home" aria-labelledby="demo-preparation-title">
-      <h1 id="demo-preparation-title">出社ノートを準備しています</h1>
-      <p>初回はこのブラウザー専用の架空データを用意します。</p>
-      <div className="demo-quickstart">
-        <DemoIntroduction>
-          <div role="status" className="demo-loading">
-            準備ができると画面が切り替わります。このままお待ちください。
-          </div>
-        </DemoIntroduction>
-      </div>
+    <section className="demo-home" aria-labelledby="demo-entry-title">
+      <DemoIntroduction>
+        <div role="status" className="demo-loading">
+          <strong>体験用のデータを準備しています</strong>
+          <span>
+            このままお待ちください。準備ができると体験メニューが開きます。
+          </span>
+        </div>
+      </DemoIntroduction>
     </section>
   );
 }
